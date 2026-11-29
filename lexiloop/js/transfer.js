@@ -1,7 +1,7 @@
 /** Small, curated structure → retrieval → new-context pilot. No model or FSRS writes. */
-import * as S from './store.js?v=137'
-import { $, esc } from './ui.js?v=137'
-import { normalizeAns } from './judge.js?v=137'
+import * as S from './store.js?v=138'
+import { $, esc } from './ui.js?v=138'
+import { normalizeAns } from './judge.js?v=138'
 
 // Original examples; references explain meaning, not an exhaustive list of valid answers.
 export const GROUPS = [

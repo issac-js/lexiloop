@@ -1,7 +1,7 @@
-import * as S from './store.js?v=137'
-import { $, closeModal, esc, openModal, speak } from './ui.js?v=137'
-import { copyText } from './exporter.js?v=137'
-import { workplaceTopics } from './topic-content.js?v=137'
+import * as S from './store.js?v=138'
+import { $, closeModal, esc, openModal, speak } from './ui.js?v=138'
+import { copyText } from './exporter.js?v=138'
+import { workplaceTopics } from './topic-content.js?v=138'
 
 let selected = ''
 let query = ''

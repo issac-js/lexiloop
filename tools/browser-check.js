@@ -434,6 +434,30 @@ async function main() {
           assert.deepEqual(rows[0][0].results.map(r=>r.hinted),[false,true,true]);
           await layout(); await page.locator('#transfer-home').click(); await page.locator('#g-transfer').waitFor();
         });
+        await check('both dictation modes open from the practice picker and accept an answer', async () => {
+          for (const kind of ['listen', 'zh']) {
+            await open(); await tab('games');
+            const before = await page.evaluate(() => window.__QA.snapshot());
+            await page.locator('#g-pick').click();
+            await page.locator('[data-mode=dict-' + kind + ']').click();
+            const input = page.locator('#dict-in');
+            await input.waitFor({ timeout: 3000 });
+            assert.equal(await page.locator('#g-pick').count(), 0);
+            assert.equal(await page.locator('#dict-play').isVisible(), kind === 'listen');
+            const question = await page.evaluate(async v => (await import('./js/game.js?v=' + v)).__testState().dict.qs[0], VERSION);
+            if (kind === 'zh') assert.equal(await page.locator('.term').innerText(), question.zh);
+            await input.fill(question.term);
+            await page.locator('#dict-go').click();
+            await page.locator('.verdict.good').waitFor({ timeout: 3000 });
+            await page.locator('#dict-next').click();
+            assert.equal(await input.inputValue(), '');
+            assert.match(await page.locator('h1 .sub').innerText(), /^2 \/ /);
+            const after = await page.evaluate(() => window.__QA.snapshot());
+            assert.deepEqual(after.cards, before.cards);
+            assert.deepEqual(after.reviews, before.reviews);
+            await layout();
+          }
+        });
         if (variant.full) {
           await check('daily focus has one entry and runs end-to-end without changing FSRS or daily reviews', async () => {
             await open(); await tab('games');

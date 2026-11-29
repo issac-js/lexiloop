@@ -4,18 +4,18 @@
  * 因此游戏本身不计分；结束时给一个**可选**的"把这次表现记进复习计划"，
  * 由用户自己决定是否写入调度（避免游戏手感污染记忆曲线）。
  */
-import * as S from './store.js?v=137'
-import * as CLOUD from './cloud.js?v=137'
-import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=137'
+import * as S from './store.js?v=138'
+import * as CLOUD from './cloud.js?v=138'
+import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=138'
 import {
   normalizeAns, judgeTyped, buildChoices, whyNote, whyBlockHTML, verdictHTML,
   reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview,
   dataStateCard,
   HIT, ALT, WRONG, UNSURE,
-} from './views.js?v=137'
-import * as LABS from './labs.js?v=137'
-import * as FOCUS from './focus.js?v=137'
-import * as TRANSFER from './transfer.js?v=137'
+} from './views.js?v=138'
+import * as LABS from './labs.js?v=138'
+import * as FOCUS from './focus.js?v=138'
+import * as TRANSFER from './transfer.js?v=138'
 
 const G = { mode: null, match: null, dict: null, quiz: null, chat: null, timer: null, story: null, size: 0 }
 
@@ -704,12 +704,16 @@ export function startWeekly() {
 
 export function startDict(kind) {
   const qs = pickPool(quizSize(10))
-  if (qs.length < 4) return fail('带释义的词条太少，先去词库导入几个')
+  if (qs.length < 4) {
+    fail('带释义的词条太少，先去词库导入几个')
+    return false
+  }
   G.mode = 'dict'
   G.dict = {
     kind: kind || 'listen', qs, i: 0, ok: 0, wrong: [],
     answered: null, done: false, credited: false, qStart: Date.now(), results: [],
   }
+  return true
 }
 
 function dictQuestion(d) {
