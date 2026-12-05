@@ -39,6 +39,20 @@ trigger.onclick = async () => {
     }
     return measurements;
   });
+  await check('Safari oral response lets learners speak before opening the reference', async () => {
+    await reset('oral-practice'); await tap('[data-tab=games]'); await tap('#g-oral'); await tap('#oral-start');
+    assert(!document.querySelector('#oral-reference'), 'Reference shown before speaking');
+    await tap('#oral-transcript');
+    assert(document.querySelector('#oral-cue')?.textContent.includes('bicycle inspection'), 'Missing transcript');
+    await tap('#oral-answered');
+    assert(document.querySelector('#oral-reference')?.textContent.includes('walk us through'), 'Missing reference');
+    await tap('[data-oral-outcome=alternate]'); await tap('#oral-exit');
+    await tap('#g-oral');
+    assert(document.querySelector('#main').textContent.includes('独立用了其他说法 1 题'), 'Self-assessment was not saved');
+    assert(document.documentElement.scrollWidth <= innerWidth + 1, 'Oral practice overflows');
+    await tap('#oral-exit');
+    await reset('normal');
+  });
   await check('workplace phone phrases, report and original card open on Safari', async () => {
     await reset('workplace-topics');
     const before = window.__QA.snapshot();
