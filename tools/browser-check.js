@@ -57,6 +57,59 @@ async function main() {
           if (measure.coarse) for (const label of measure.labels) assert.ok(label.height >= 44, 'small touch target: ' + JSON.stringify(label));
           return measure;
         };
+        await check('oral call practice hides the answer, remembers self-assessment, and changes the next-day cue', async () => {
+          await open('oral-practice'); await tab('games');
+          const before = await page.evaluate(() => window.__QA.snapshot());
+          await page.locator('#g-oral').click();
+          await page.locator('#oral-create').click();
+          await page.locator('#oral-title').waitFor();
+          await page.locator('input[name=title]').fill('核对交接地点');
+          await page.locator('#oral-first').fill('I am outside the west entrance.');
+          await page.locator('#oral-second').fill('I have arrived near reception.');
+          await page.locator('#oral-answer').fill('Can you confirm the meeting point?');
+          await page.locator('#oral-form button[type=submit]').click();
+          await page.locator('#oral-start').click();
+          assert.equal(await page.locator('#oral-cue').count(), 0);
+          assert.equal(await page.locator('#oral-reference').count(), 0);
+          await page.evaluate(() => {
+            Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+              getVoices: () => [], cancel() {}, speak(utterance) { window.__oralPlayed = utterance.text; },
+            } });
+            Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value:
+              class { constructor(text) { this.text = text; } },
+            });
+          });
+          await page.locator('#oral-play').click();
+          assert.equal(await page.evaluate(() => window.__oralPlayed), 'I am outside the west entrance.');
+          await page.locator('#oral-transcript').click();
+          assert.equal(await page.locator('#oral-cue').innerText(), 'I am outside the west entrance.');
+          assert.equal(await page.locator('#oral-reference').count(), 0);
+          await page.locator('#oral-answered').click();
+          assert.equal(await page.locator('#oral-reference').innerText(), 'Can you confirm the meeting point?');
+          await page.locator('[data-oral-outcome=alternate]').click();
+          await page.locator('#oral-guide').click();
+          assert.equal(await page.locator('[data-oral-outcome=target]').count(), 0);
+          await page.locator('[data-oral-outcome=reference]').click();
+          await page.locator('#oral-exit').click();
+          await page.locator('#g-oral').click();
+          await page.getByText(/今日自评.*独立用了其他说法 1 题.*参考后练习 1 题/).waitFor();
+          await open('oral-practice'); await tab('games'); await page.locator('#g-oral').click();
+          await page.getByText(/今日自评.*独立用了其他说法 1 题/).waitFor();
+          await page.evaluate(() => window.__QA.advance(86400000));
+          await page.locator('#oral-start').click();
+          await page.locator('#oral-transcript').click();
+          assert.equal(await page.locator('#oral-cue').innerText(), 'I have arrived near reception.');
+          assert.equal(await page.locator('#oral-reference').count(), 0);
+          await layout();
+          const after = await page.evaluate(() => window.__QA.snapshot());
+          assert.deepEqual(after.cards, before.cards);
+          assert.deepEqual(after.reviews, before.reviews);
+          await open('oral-other-account'); await tab('games'); await page.locator('#g-oral').click();
+          assert.equal(await page.getByText(/今日自评/).count(), 0);
+          await page.locator('#oral-start').click();
+          await page.locator('#oral-transcript').click();
+          assert.match(await page.locator('#oral-cue').innerText(), /bicycle inspection/);
+        });
         await check('workplace topics surface phone phrases, find existing vocabulary, and add only on request', async () => {
           await open('workplace-topics');
           const before = await page.evaluate(() => window.__QA.snapshot());

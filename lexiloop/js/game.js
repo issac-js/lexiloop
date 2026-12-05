@@ -4,18 +4,19 @@
  * 因此游戏本身不计分；结束时给一个**可选**的"把这次表现记进复习计划"，
  * 由用户自己决定是否写入调度（避免游戏手感污染记忆曲线）。
  */
-import * as S from './store.js?v=138'
-import * as CLOUD from './cloud.js?v=138'
-import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=138'
+import * as S from './store.js?v=139'
+import * as CLOUD from './cloud.js?v=139'
+import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=139'
 import {
   normalizeAns, judgeTyped, buildChoices, whyNote, whyBlockHTML, verdictHTML,
   reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview,
   dataStateCard,
   HIT, ALT, WRONG, UNSURE,
-} from './views.js?v=138'
-import * as LABS from './labs.js?v=138'
-import * as FOCUS from './focus.js?v=138'
-import * as TRANSFER from './transfer.js?v=138'
+} from './views.js?v=139'
+import * as LABS from './labs.js?v=139'
+import * as FOCUS from './focus.js?v=139'
+import * as TRANSFER from './transfer.js?v=139'
+import * as ORAL from './oral-practice.js?v=139'
 
 const G = { mode: null, match: null, dict: null, quiz: null, chat: null, timer: null, story: null, size: 0 }
 
@@ -25,6 +26,7 @@ const G = { mode: null, match: null, dict: null, quiz: null, chat: null, timer: 
 export function exitMode() {
   FOCUS.resetFocus()
   TRANSFER.resetTransfer()
+  ORAL.resetOralPractice()
   if (G.timer) { clearInterval(G.timer); G.timer = null }
   G.mode = null
   G.match = null
@@ -1565,6 +1567,7 @@ function bindChatSelect(cb) {
 }
 
 export function renderGames() {
+  if (G.mode === 'oral') return ORAL.renderOralPractice()
   if (G.mode === 'transfer') return TRANSFER.renderTransfer()
   if (G.mode === 'focus') return FOCUS.renderFocus()
   if (G.mode === 'match') return renderMatch()
@@ -1598,6 +1601,8 @@ export function renderGames() {
     ((S.state.daily || []).some((x) => String(x.reviewed_on).slice(0, 10) === dayKey(new Date()) && Number(x.total) > 0)
       ? '已打卡' : '还没打卡') + '</div></div></div></div>' +
 
+    '<div class="card"><h2>听来电，练回应</h2><p class="muted">听一句英文来电，直接开口回应，隔天换个情境再试。</p>' +
+    '<button class="btn primary block" id="g-oral">打开口头练习</button></div>' +
     '<div class="card"><h2>表达联系与新情境</h2><p class="muted">10 组精修表达，联系辨析 → 新句回忆 → 换情境使用。每次 3 题，可替代一次其他练习。</p>' +
     '<button class="btn primary block" id="g-transfer">开始小批试练</button></div>' +
 
@@ -1668,6 +1673,9 @@ export function bindGames(cb, go) {
   $$('[data-size]').forEach((b) => {
     b.onclick = () => { G.size = Number(b.dataset.size) || 0; cb() }
   })
+  const oral = $('#g-oral')
+  if (oral) oral.onclick = () => { ORAL.startOralPractice(); G.mode = 'oral'; cb(); $('#oral-title')?.focus() }
+  if (G.mode === 'oral') ORAL.bindOralPractice(cb, () => { exitMode(); cb(); $('#g-oral')?.focus() })
   const transfer = $('#g-transfer')
   if (transfer) transfer.onclick = () => { TRANSFER.startTransfer(); G.mode = 'transfer'; cb() }
   if (G.mode === 'transfer') TRANSFER.bindTransfer(cb, () => { G.mode = null; cb() })
