@@ -290,4 +290,4 @@ export function applyTheme(name) {
 }
 
 export const STRENGTH_ZH = { strong: '强搭配', medium: '中等', weak: '弱搭配' }
-export const REGISTER_ZH = { formal: '正式', neutral: '中性', spoken: '口语', informal: '非正式' }
+export const REGISTER_ZH = { formal: '正式', neutral: '中性', spoken: '口语', informal: '非正式', technical: '专业术语', unverified: '语域待核对' }

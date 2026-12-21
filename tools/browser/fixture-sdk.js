@@ -59,8 +59,25 @@
       });
       words[0] = entry(1, 'collision', '碰撞');
       words[1] = entry(2, 'arrange', '安排');
+      words[1].payload.collocations = [{pattern:'arrange transport',zh:'安排转运',examples:[
+        {en:'We will arrange transport to the hospital.',zh:'我们会安排转运到医院。'}
+      ]}];
       words.push(entry(120, 'liability', '责任'), entry(121, 'injury', '伤害', 'suspect'),
         entry(122, 'arrange transport', '安排转运'), entry(123, 'review', '查看'));
+      words.at(-1).payload.collocations = [{pattern:'review surveillance footage',zh:'查看监控录像',examples:[
+        {en:'The officer will review surveillance footage tomorrow.',zh:'民警明天会查看监控录像。'}
+      ]}];
+    }
+    if (name === 'language-v140') {
+      for (const [i,term,zh] of [[0,'console','安慰失落的人'],[1,'verify','核实信息'],[2,'report','报告事故'],[3,'contact','联系某人']]) {
+        Object.assign(words[i], {normalized:term, lemma:term,
+          payload:{topic:'表达核对',senses:[{pos:'verb',def_zh:zh}],collocations:[]}});
+      }
+      Object.assign(words[4], {normalized:'grade 10 disability',lemma:'grade',verification_status:null,
+        payload:{topic:'伤情与医疗凭证',prompt_version:'colloc-v3',senses:[{pos:'verb',def_zh:'评分'}],
+          collocations:[{pattern:'grade (students)',examples:[{en:'The teacher will grade the students.'}]}],
+          source_examples:[{en:'What rating does the assessment report give?',zh:'鉴定报告给出了什么评级？'}]}});
+      cards[4].card_type='production';
     }
     const recorded = name === 'goal-recorded';
     if (recorded) for (const c of cards.slice(0, 67)) {

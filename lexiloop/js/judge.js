@@ -150,6 +150,8 @@ export function judgeTyped(given, expected, opts) {
   const result = (verdict, typo = false) => ({ ok: verdict === HIT || verdict === ALT,
     verdict, typo, loose: false, empty: !g, target: verdict === HIT })
   if (!g) return result(WRONG)
+  if (o.spelling && /\s/.test(g) !== /\s/.test(e) &&
+      /\b(?:setup|pickup|login|checkout|breakdown)\b/.test(g + ' ' + e)) return result(WRONG)
   if (g === e && e) return result(HIT)
   // Only spelling conventions are equivalent without interpreting grammar or meaning.
   const equivalent = (a, b) => {
@@ -159,13 +161,22 @@ export function judgeTyped(given, expected, opts) {
   if (e && equivalent(g, e)) return result(HIT)
   // Whitespace-only edits preserve the exact letter sequence; no unordered word coverage.
   // Ambiguous real-word pairs (e.g. a part/apart) must be checked in context.
-  const ambiguous = /\b(a part|apart|a way|away|some time|sometime|every day|everyday)\b/
+  const ambiguous = /\b(a part|apart|a way|away|some time|sometime|every day|everyday|set up|setup|pick up|pickup|log in|login|check in|check-in|checkout|check out|break down|breakdown|follow up|follow-up)\b/
   if (lettersOnly(given) === lettersOnly(expected) && e && !ambiguous.test(g + ' ' + e)) return result(HIT, true)
   for (const answer of Array.isArray(o.accept) ? o.accept : []) {
     const accepted = normalizeAns(answer)
     if (accepted && (g === accepted || equivalent(g, accepted))) return result(ALT)
   }
   if (!o.locked && !o.spelling) {
+    const context = normalizeAns(o.sentence)
+    if (((!context && /^安慰(?:失落|难过|伤心|悲伤)的人/.test(String(o.zh || ''))) ||
+         context === 'he lost his job and was devastated she tried to him' ||
+         context === 'he was devastated when he lost his job she tried to him' ||
+         context === 'the coach tried to the player after the loss') &&
+        ['console','comfort'].includes(e) && ['console','comfort'].includes(g)) {
+      return {...result(ALT),note:'这里两种说法都用于安慰难过的人。'}
+    }
+
     const numberNote=reviewedNumberAlternative(given,expected,o)
     if(numberNote) return {...result(ALT),note:numberNote}
     const known=o.sentence && reviewedClozeAlternatives.find(
@@ -175,6 +186,28 @@ export function judgeTyped(given, expected, opts) {
   // Inflections, close spellings, added words and alternative expressions are not proof
   // of correctness. A contextual review can resolve them; an outage must not mark them wrong.
   return result(!o.spelling && looksLikeEnglishPhrase(given) ? UNSURE : WRONG)
+}
+
+// Moving a simple time adjunct can change word order without changing the proposition.
+export function judgeSentenceOrder(given, expected) {
+  const exact = judgeTyped(given, expected)
+  if (exact.verdict === HIT) return exact
+  const time = '(yesterday|today|tomorrow|last night|this morning|on monday|on tuesday|after work)'
+  const initial = new RegExp('^' + time + ' (.+)$')
+  const final = new RegExp('^(.+) ' + time + '$')
+  const grammar = str => {
+    const n = normalizeAns(str)
+    const a = n.match(initial), b = n.match(final)
+    if (a && !b) return [a[1],a[2]]
+    if (b && !a) return [b[2],b[1]]
+    return null
+  }
+  const a = grammar(given), b = grammar(expected)
+  if (a && b && a[0] === b[0] && a[1] === b[1] &&
+      !/\b(?:only|even|just|not|never|if|although|when|before|after)\b/.test(a[1])) {
+    return {...exact, verdict:ALT, ok:true,note:'时间短语可以放在句首或句尾。'}
+  }
+  return {...exact, verdict:UNSURE, ok:false}
 }
 
 /** 作答是否"像一条有意写出的英文短语"—— 决定值不值得花一次语义复核。

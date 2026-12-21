@@ -1,6 +1,9 @@
+import { phraseSpan } from './phrase-match.js?v=140'
+import { reviewedLanguageDraft, languageReferenceValid } from './reviewed-language.js?v=140'
+
 /** Learning eligibility is separate from raw cloud content. No network, writes or FSRS. */
-export const QUALITY_VERSION = 'reference-v1'
-export const REPORT_VERSION = 'content-v3'
+export const QUALITY_VERSION = 'reference-v2'
+export const REPORT_VERSION = 'content-v4'
 const list = x => Array.isArray(x) ? x : []
 const text = x => String(x || '')
 const verb = x => /^(?:v\.?|verb)$/i.test(text(x).trim())
@@ -81,7 +84,7 @@ const reviewedWords = {
   corpus:{
     pos:'noun', wrongForm:/\bcorpused\b|\bcorpusing\b/i,
     collocations:[
-      collocation('a corpus of texts','语料库；一批文本','The researchers built a corpus of news articles.','研究人员建立了一个新闻报道语料库。'),
+      collocation('a corpus of texts','语料库；一批文本','The researchers built a corpus of texts for the study.','研究人员为这项研究建立了一个文本语料库。'),
       collocation('build a corpus','建立语料库','We built a corpus of interviews for the study.','我们为这项研究建立了一个访谈语料库。'),
     ],
     sense:['a collection of texts or other material used for study','语料库；文献或作品汇编'],
@@ -124,6 +127,8 @@ function reviewedCollocationIssue(key, c) {
 export function assessContent(w) {
   const p = w?.payload || {}, senses = list(p.senses), colls = list(p.collocations)
   const issues = [], badSenses = new Set(), badCollocations = new Set()
+  const editorial = reviewedLanguageDraft(w)
+  if (editorial) issues.push('此词条有经过编辑核对的修订，请预览后保存。')
   const key = wordKey(w)
   const liver = key === 'liver'
   const feat = key === 'feat'
@@ -149,7 +154,7 @@ export function assessContent(w) {
   // The exact snapshot binds indices to content. Old reports cannot quarantine edited entries.
   try {
     const r = JSON.parse(w?.verify_note || 'null')
-    if (r?.kind === 'lexiloop-content-report' && r.version === REPORT_VERSION && r.contentKey === contentKey(w)) {
+    if (r?.kind === 'lexiloop-content-report' && [REPORT_VERSION, 'content-v3'].includes(r.version) && r.contentKey === contentKey(w)) {
       for (const i of list(r.quarantinedCollocations)) if (Number.isInteger(i) && i >= 0 && i < colls.length) {
         badCollocations.add(i)
         issues.push('搭配 ' + (i + 1) + '：复核发现具体问题，暂不出题。')
@@ -167,9 +172,25 @@ export function assessContent(w) {
     !(reviewed && ['bib','feat','corpus','congee'].includes(key) && reviewed.wrongForm.test(text(x))))
   if (feat && list(p.source_examples).some(falseFeatExample)) issues.push('原始例句：feat 被误用为动词，暂不用于学习。')
   if (wordFamily.length !== list(p.word_family).length && reviewed) issues.push('同族词中有不适用的动词形式。')
+  const eligibleCollocations = []
+  const unmatchedExamples = []
+  colls.forEach((c, i) => {
+    if (badCollocations.has(i)) return
+    const examples = list(c?.examples)
+    const aligned = !c?.pattern ? examples : examples.filter(e => languageReferenceValid(c,e))
+    if (aligned.length !== examples.length) {
+      unmatchedExamples.push(...examples.filter(e => !aligned.includes(e)).map(e => ({index:i, example:e})))
+      if (!aligned.length) {
+        issues.push('搭配 ' + (i + 1) + '：例句未能匹配完整搭配，暂不用于出题。')
+        return
+      }
+      issues.push('搭配 ' + (i + 1) + '：有例句未能匹配，暂不用于出题。')
+    }
+    eligibleCollocations.push(aligned.length === examples.length ? c : {...c, examples:aligned})
+  })
   const payload = { ...p,
     senses: senses.filter((_, i) => !badSenses.has(i)),
-    collocations: colls.filter((_, i) => !badCollocations.has(i)),
+    collocations: eligibleCollocations,
     source_examples: allSensesUnsafe ? [] : sourceExamples,
     // Unverified historical claims are not instructional facts, including in the confusion box.
     confusables: list(p.confusables).filter(c => !badConfusable(c)),
@@ -177,7 +198,7 @@ export function assessContent(w) {
   }
   const usable = payload.senses.some(s => s && (s.def_zh || s.def_en)) ||
     payload.collocations.some(c => c?.pattern) || payload.source_examples.some(e => e?.en)
-  return { payload, issues, blocked:!usable, badSenses:[...badSenses], badCollocations:[...badCollocations] }
+  return { payload, issues, editorial, unmatchedExamples, blocked:!usable, badSenses:[...badSenses], badCollocations:[...badCollocations] }
 }
 
 export function learningWord(w, quality) {
@@ -190,6 +211,7 @@ export function learningWord(w, quality) {
 
 /** A reviewed draft, never an automatic cloud overwrite. Existing metadata is preserved. */
 export function repairDraft(w, quality = assessContent(w)) {
+  if (quality.editorial) return quality.editorial
   if (!quality.issues.length) return null
   const key = wordKey(w)
   const eligible = quality.payload
@@ -235,76 +257,34 @@ export function repairDraft(w, quality = assessContent(w)) {
     } }
 }
 
-const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const irregularClozeForms = {
-  be:['am','is','are','was','were','been','being'],
-  do:['does','did','done','doing'], go:['goes','went','gone','going'], have:['has','had'],
-  build:['built'], buy:['bought'], catch:['caught'], come:['came'], deal:['dealt'],
-  fall:['fell','fallen'], find:['found'], get:['got','gotten'], give:['gave','given'],
-  hear:['heard'], keep:['kept'], lead:['led'], leap:['leapt'], learn:['learnt'],
-  leave:['left'], lose:['lost'], make:['made'], mean:['meant'], pay:['paid'],
-  run:['ran'], say:['said'], see:['saw','seen'], seek:['sought'],
-  send:['sent'], sit:['sat'], speak:['spoke','spoken'], stand:['stood'],
-  take:['took','taken'], teach:['taught'], tell:['told'], think:['thought'],
-  wear:['wore','worn'], win:['won'], write:['wrote','written'],
-  arise:['arose','arisen'], bind:['bound'], hold:['held'], lie:['lay','lain'],
-  rise:['rose','risen'], strike:['struck','stricken'],
-  child:['children'], person:['people'], man:['men'], woman:['women'],
-  foot:['feet'], tooth:['teeth'], mouse:['mice'], corpus:['corpora'],
+
+export function containsClozeTarget(term, example, pos = '') {
+  return !!phraseSpan(term, example, {pos})
 }
 
-function clozeTokenPattern(token) {
-  const word = token.toLowerCase()
-  if (!/^[a-z]+$/.test(word)) return escapePattern(word)
-  const forms = new Set([word, ...(Object.hasOwn(irregularClozeForms, word) ? irregularClozeForms[word] : [])])
-  if (word.length < 3) return '(?:' + [...forms].join('|') + ')'
-  const consonantY = /[^aeiou]y$/.test(word)
-  forms.add(consonantY ? word.slice(0,-1) + 'ies' : word + (/(?:s|x|z|ch|sh|o)$/.test(word) ? 'es' : 's'))
-  if (consonantY) forms.add(word.slice(0,-1) + 'ied')
-  else forms.add(word + (word.endsWith('e') ? 'd' : 'ed'))
-  const ingBase = /e$/.test(word) && !/(?:ee|oe|ye)$/.test(word) ? word.slice(0,-1) : word
-  forms.add(word.endsWith('ie') ? word.slice(0,-2) + 'ying' : ingBase + 'ing')
-  if (/[^aeiou][aeiou][b-df-hj-np-tv-z]$/.test(word) && !/[wxy]$/.test(word)) {
-    const doubled = word + word.at(-1)
-    forms.add(doubled + 'ed')
-    forms.add(doubled + 'ing')
-  }
-  return '(?:' + [...forms].join('|') + ')'
+export function clozeForExample(term, collocation, example, pos = '', wholePattern = false) {
+  const raw = text(example?.en)
+  const aligned = phraseSpan(collocation?.pattern, raw)
+  if (!aligned) return null
+  const target = phraseSpan(term, raw, {pos})
+  let span = wholePattern ? aligned : target
+  const reviewedPhrasalVerb = term === 'dumb' && /^dumb \(something\) down$/i.test(collocation?.pattern || '')
+  if (!span && (reviewedPhrasalVerb || (/\s/.test(term) && collocation?.provenance === 'editorial'))) span = aligned
+  if (!span) return null
+  return { sentence:raw.slice(0, span.start) + '________' + raw.slice(span.end),
+    zh:example.zh, answer:raw.slice(span.start, span.end), raw }
 }
 
-function clozePattern(phrase) {
-  if (!phrase) return null
-  return new RegExp('\\b' + phrase.split(/\s+/).map(clozeTokenPattern).join('\\s+') + '(?![a-z0-9])', 'i')
-}
-
-export function containsClozeTarget(term, example) {
-  return clozePattern(text(term).trim())?.test(text(example)) || false
-}
-
-/** The answer is a complete token or phrase from the example. Related words stay out of the blank. */
-export function clozeOf(word) {
+export function clozeOf(word, rotation = 0) {
   const term = text(word?.lemma || word?.normalized).trim()
-  const target = clozePattern(term)
-  const find = (example, pattern) => {
-    const raw = text(example?.en)
-    const answer = pattern && raw.match(pattern)?.[0]
-    return answer ? { sentence:raw.replace(pattern, '________'), zh:example.zh, answer, raw } : null
-  }
-  const phrase = /\s/.test(term)
+  const senses = list(word?.payload?.senses)
+  const pos = senses.length && senses.every(s => s.pos === senses[0].pos) ? senses[0].pos : ''
+  const choices = []
   for (const c of list(word?.payload?.collocations)) {
-    const examples = list(c?.examples)
-    for (const example of examples) {
-      const hit = find(example, target)
-      if (hit) return hit
-    }
-    // Single-word cards use the separate Chinese-to-collocation prompt if no example fits.
-    if (!phrase) continue
-    const core = text(c?.pattern).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim()
-    const pattern = clozePattern(core)
-    for (const example of examples) {
-      const hit = find(example, pattern)
-      if (hit) return hit
+    for (const example of list(c?.examples)) {
+      const hit = clozeForExample(term, c, example, pos)
+      if (hit) choices.push(hit)
     }
   }
-  return null
+  return choices.length ? choices[Math.max(0, Math.trunc(rotation) || 0) % choices.length] : null
 }

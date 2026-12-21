@@ -1,8 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path');
-const source=fs.readFileSync(path.join(__dirname,'../lexiloop/js/content-quality.js'),'utf8');
-const modulePromise=import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const modulePromise=import('../lexiloop/js/content-quality.js');
 const good={pos:'noun',def_zh:'肝脏'};
 const bad={pos:'verb',def_zh:'居住（古体或方言形式）'};
 const noun={pattern:'liver function',examples:[{en:'This blood test checks your liver function.'}]};

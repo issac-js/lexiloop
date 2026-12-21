@@ -1,11 +1,12 @@
+import { judgeSentenceOrder, HIT, ALT, UNSURE } from './judge.js?v=140'
 /** labs.js — P2 玩法：搭配对战 / 拖拽组句 / 语音跟读
  *
  * 与 game.js 的关系：labs 自己不持有 mode 状态，由 game.js 用 hasLab/renderLab/bindLab
  * 三个入口调用，避免两个模块互相 import 成环。
  */
-import * as S from './store.js?v=139'
-import { $, $$, esc, icon, toast, fail, ok, speak } from './ui.js?v=139'
-import { normalizeAns, judgeTyped, buildChoices, whyNote, whyBlockHTML } from './views.js?v=139'
+import * as S from './store.js?v=140'
+import { $, $$, esc, icon, toast, fail, ok, speak } from './ui.js?v=140'
+import { normalizeAns, buildChoices, whyNote, whyBlockHTML, verdictHTML } from './views.js?v=140'
 
 export const LAB_MODES = ['battle', 'sentence', 'speech']
 
@@ -131,7 +132,7 @@ function bindBattle(cb) {
     credit.textContent = '写入中…'
     const n = await S.creditGrades(b.results)
     b.credited = true
-    ok('已写入 ' + n + ' 个词（对→记得，错→忘了）')
+    ok('已写入 ' + n + ' 个词')
     cb()
   }
   const back = $('#lab-battle-back')
@@ -156,6 +157,7 @@ export function startSentence(count) {
   const picked = shuffle(cands).slice(0, n)
   if (picked.length < 2) { fail('可用来组句的例句太少，先在词库生成搭配'); return false }
   L.sentence = {
+    alts:0,
     qs: picked.map((x) => ({
       ...x,
       tokens: shuffle(x.ex.en.replace(/\s+/g, ' ').trim().split(' ').map((t, i) => ({ t, i }))),
@@ -168,11 +170,11 @@ export function startSentence(count) {
 function renderSentence() {
   const s = L.sentence
   if (s.done) {
-    const pct = Math.round((s.ok / s.qs.length) * 100)
-    return '<h1 class="page">组句练习<span class="sub">完成</span></h1>' +
-      '<div class="empty"><div class="big">' + s.ok + ' / ' + s.qs.length + '</div>' +
+      return '<h1 class="page">组句练习<span class="sub">完成</span></h1>' +
+      '<div class="empty"><div class="big">命中目标 ' + s.ok + ' / ' + s.qs.length + '</div>' +
+      '<p class="tiny">其他正确语序 ' + s.alts + '　｜　待核对 ' + s.results.filter(r=>r.verdict===UNSURE).length + '</p>' +
       '<div class="progress" style="margin:12px 0;"><i style="width:' + pct + '%"></i></div>' +
-      '<p class="tiny">' + (pct >= 80 ? '语序很稳。' : pct >= 50 ? '大致对了，注意冠词和介词的位置。' : '再来一轮会好很多。') + '</p>' +
+      '<p class="tiny">' + (s.alts + s.ok > 0 ? '可以对照原句，再用不同情境练一次。' : '可以点开参考句，对照后再试一次。') + '</p>' +
       '<div class="btn-group" style="justify-content:center;margin-top:16px;">' +
       (s.credited || !s.results.length
         ? ''
@@ -197,8 +199,7 @@ function renderSentence() {
     '<div class="tokens">' + q.tokens.map((tk, i) =>
       '<button class="tk' + (used.has(i) ? ' off' : '') + '" data-add="' + i + '"' +
       (used.has(i) || a ? ' disabled' : '') + '>' + esc(tk.t) + '</button>').join('') + '</div>' +
-    (a ? '<div class="verdict ' + (a.ok ? 'good' : 'bad') + '">' +
-      (a.ok ? '排对了' : '不太对。正确句子：<b>' + esc(q.ex.en) + '</b>') + '</div>' : '') +
+    verdictHTML(a, {taskLabel:'参考语序'}) +
     '<div class="row" style="justify-content:center;gap:8px;margin-top:12px;">' +
     (a ? '' : '<button class="btn primary" id="lab-sent-check">提交</button>' +
       '<button class="btn sm ghost" id="lab-sent-undo">撤销</button>' +
@@ -231,10 +232,12 @@ function bindSentence(cb) {
   const check = $('#lab-sent-check')
   if (check) check.onclick = () => {
     const built = s.placed.map((i) => q.tokens[i].t).join(' ')
-    const r = judgeTyped(built, q.ex.en)
-    s.answered = { ok: r.ok, built }
-    if (r.ok) s.ok++
-    s.results.push({ id: q.w.id, ok: !!r.ok })
+    if (s.placed.length !== q.tokens.length) return toast('请先用完这道题的词块')
+    const r = judgeSentenceOrder(built, q.ex.en)
+    s.answered = {...r, given:built, expected:q.ex.en}
+    if (r.verdict === HIT) s.ok++
+    if (r.verdict === ALT) s.alts++
+    s.results.push({id:q.w.id, ok:r.ok, verdict:r.verdict})
     cb()
   }
   const next = $('#lab-sent-next')
@@ -253,7 +256,7 @@ function bindSentence(cb) {
     credit.textContent = '写入中…'
     const n = await S.creditGrades(s.results)
     s.credited = true
-    ok('已写入 ' + n + ' 个词（对→记得，错→忘了）')
+    ok('已写入 ' + n + ' 个词')
     cb()
   }
   const back = $('#lab-sent-back')

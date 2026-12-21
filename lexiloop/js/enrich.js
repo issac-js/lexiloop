@@ -1,3 +1,4 @@
+import { phraseSpan, patternIncludesTarget } from './phrase-match.js?v=140'
 /**
  * enrich.js — 词条富化：让大模型给出「地道固定搭配 + 例句」
  *
@@ -7,16 +8,16 @@
  *   2. 结构层面：强制 JSON 输出，字段枚举固定
  *   3. 校验层面：本地规则闸门，不通过的一律丢弃（宁可少，不可假）
  */
-import { assessContent, containsClozeTarget, repairDraft } from './content-quality.js?v=139'
-import { chatText, pickModelAfter } from './cloud.js?v=139'
+import { assessContent, repairDraft } from './content-quality.js?v=140'
+import { chatText, pickModelAfter } from './cloud.js?v=140'
 
-export const PROMPT_VERSION = 'colloc-v3'
+export const PROMPT_VERSION = 'colloc-v4'
 
 /** 单个词条最多保留多少条搭配（模型常超发，这里硬截断） */
 export const MAX_COLLOCATIONS = 6
 
 const TYPES = ['verb+noun', 'adj+noun', 'adv+verb', 'noun+prep', 'verb+prep', 'fixed phrase']
-const REGISTERS = ['formal', 'neutral', 'spoken', 'informal']
+const REGISTERS = ['formal', 'neutral', 'spoken', 'informal', 'technical']
 const STRENGTHS = ['strong', 'medium', 'weak']
 
 const SYSTEM_PROMPT = [
@@ -44,7 +45,7 @@ const SHAPE = [
   '    "pattern": "collocation, placeholders in parentheses",',
   '    "type": "verb+noun|adj+noun|adv+verb|noun+prep|verb+prep|fixed phrase",',
   '    "strength": "strong|medium|weak",',
-  '    "register": "formal|neutral|spoken|informal",',
+  '    "register": "formal|neutral|spoken|informal|technical",',
   '    "zh": "中文意思",',
   '    "examples": [{ "en": "one sentence containing the pattern", "zh": "中文翻译" }]',
   '  }],',
@@ -63,7 +64,7 @@ function buildUserPrompt(term) {
     SHAPE,
     '',
     'Limits — respect them strictly, this keeps the answer short:',
-    '- collocations: 4 to 5 items, ordered by usefulness',
+    '- collocations: 1 to 5 attested items, ordered by usefulness; never pad the list',
     '- examples: exactly 1 per collocation',
     /* 只写单一词性会造成系统性缺义：线上抽样 20 条"缺义项"有 6 条是
        layer / detour / veto / sanction / fare / doodle 这类"另一种词性整条没写"，
@@ -99,57 +100,9 @@ const words = (s) =>
     .split(/\s+/)
     .filter(Boolean)
 
-const STOPWORDS = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'on', 'for', 'at', 'by', 'with', 'and', 'or'])
-
-/** 礼貌标记：不是搭配的组成部分，不该要求出现在搭配里 */
-const POLITENESS = new Set(['please', 'kindly'])
-
-/**
- * 词典里的占位符，不算实词。
- * 关键：`follow up on sth` 的真实搭配是「follow up on a request」——
- * 要求搭配里出现 sth 本身就永远不可能匹配，会把整条词都判成脱靶。
- */
-const PLACEHOLDERS = new Set([
-  'sb', 'sbs', 'sth', 'sths', 'someone', 'somebody', 'something', 'somethings',
-  'oneself', 'one', 'ones', 'people', 'person', 'someplace', 'somewhere',
-])
-
-/** 归一化：去所有格 's、去非字母（保留连字符），供两侧统一比对 */
-const normToken = (t) => String(t || '').replace(/'s$/, '').replace(/[^a-z0-9-]/g, '')
-
-/** 单个词的词形变体（含常见屈折的截断形式） */
-function stemsFor(part) {
-  const out = new Set([part])
-  if (part.length > 4 && part.endsWith('e')) out.add(part.slice(0, -1))
-  if (part.length > 4 && part.endsWith('y')) out.add(part.slice(0, -1) + 'i')
-  return Array.from(out).filter((v) => v.length >= 3)
-}
-
-/**
- * 搭配串里必须出现目标词，否则判为脱靶。
- * 多词词组要求**每个实词都命中** —— 否则「access control」会误收只含 access 的搭配。
- * 两侧必须用**同一套分词与归一化**：
- *   · 连字符保留 —— `case-by-case` / `sub-district` / `low-latency` 若一侧删连字符、
- *     另一侧保留，就永远匹配不上（这个 bug 曾让模型给出的正确搭配全部被拒）。
- *   · 占位符（sb/sth/one's…）与礼貌标记（please/kindly）不算实词。
- */
-const singleLexicalWord = term => /^[a-z]{3,}$/i.test(String(term || '').trim())
-
-export function mentionsTarget(term, text) {
-  const tokens = words(text)
-  const parts = words(term)
-    .map(normToken)
-    .filter((p) => p && p.length >= 3 && !STOPWORDS.has(p) && !PLACEHOLDERS.has(p) && !POLITENESS.has(p))
-  // 整个词条都是占位符/虚词时，退化为「只要文本里还有实词就算命中」
-  if (!parts.length) return tokens.some((t) => t.length >= 3)
-  if (singleLexicalWord(term)) return containsClozeTarget(term, text)
-  return parts.every((part) => {
-    const st = stemsFor(part)
-    return tokens.some((t) => {
-      const tn = normToken(t)
-      return st.some((s) => tn === s || tn.indexOf(s) === 0)
-    })
-  })
+export function mentionsTarget(term, value) {
+  const target = String(term || '').trim().replace(/^(?:please|kindly)\s+/i,'')
+  return patternIncludesTarget(target, value)
 }
 
 const oneOf = (v, list, fallback) => (list.indexOf(v) >= 0 ? v : fallback)
@@ -198,7 +151,7 @@ export function validateEntry(raw, term) {
         if (!e.en) return false
         const n = words(e.en).length
         if (n < 5 || n > 30) return false
-        return mentionsTarget(term, e.en) || (!singleLexicalWord(term) && containsChunk(e.en, pattern))
+        return !!phraseSpan(pattern, e.en)
       })
 
     if (examples.length === 0) {
@@ -210,7 +163,7 @@ export function validateEntry(raw, term) {
       pattern,
       type: oneOf(c.type, TYPES, 'fixed phrase'),
       strength: oneOf(c.strength, STRENGTHS, 'medium'),
-      register: oneOf(c.register, REGISTERS, 'neutral'),
+      register: oneOf(c.register, REGISTERS, 'unverified'),
       zh: str(c.zh),
       confidence: typeof c.confidence === 'number' ? Math.max(0, Math.min(1, c.confidence)) : null,
       examples: examples.slice(0, 2),
@@ -298,34 +251,25 @@ export function validatePayload(data, term) {
   const t = String(term || (data && data.lemma) || '').toLowerCase().trim()
   const senses = (data && data.senses) || []
   const colls = (data && data.collocations) || []
-  const pos = senses.map(s => String(s.pos || '').toLowerCase()).join('/')
 
   if (!t) problems.push('缺少词条本身')
   if (!senses.length) problems.push('缺少义项')
   if (!colls.length) problems.push('缺少搭配')
 
-  const isVerb = senses.some(s => /^(?:v\.?|verb)$/i.test(String(s.pos || '')))
-  const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
+  const nounOnly = senses.length > 0 && senses.every(s => /^(?:n\.?|noun)$/i.test(s.pos || ''))
   colls.forEach((c, i) => {
-    const ex = String((((c.examples || [])[0]) || {}).en || '')
-    if (!ex || !t) return
-    const low = ex.toLowerCase()
-    if (!isVerb && !/\s/.test(t)) {
-      // ★ 核心规则：词性不是动词，例句却出现它的动词形式 —— 虚构动词的典型特征
-      if (new RegExp('\\b' + esc(t) + '(ed|ing)\\b', 'i').test(low)) {
-        problems.push('第 ' + (i + 1) + ' 条：词性标注为「' + (pos || '未知') + '」，例句却把该词当动词用 —— ' + ex.slice(0, 70))
+    if (!t || !c?.pattern) return
+    if (nounOnly && /^verb\+/i.test(c.type || '') && c.pattern.toLowerCase().startsWith(t + ' ') &&
+        !phraseSpan(t, (c.examples || []).map(e => e.en).join(' '), {pos:'noun'})) {
+      problems.push('第 ' + (i + 1) + ' 条：名词用法待核对。')
+    }
+    for (const e of c.examples || []) {
+      if (!phraseSpan(c.pattern,e.en)) {
+        problems.push('第 ' + (i + 1) + ' 条：例句未展示完整搭配。')
+        break
       }
     }
-    // 例句里完全没有词条词干 —— 搭配与例句脱节。
-    // **只对单词词条生效**：短语的不规则屈折规则判不了（deal with → dealt with），
-    // 硬判会把正常内容误报成问题，而误报会让这道闸门很快失去信任。
-    const stem = t.replace(/(ed|ing|es|s)$/, '')
-    if (!/\s/.test(t) && stem.length >= 4 && !low.includes(stem)) {
-      problems.push('第 ' + (i + 1) + ' 条：例句里找不到「' + stem + '」 —— ' + ex.slice(0, 70))
-    }
   })
-
   problems.push(...assessContent({normalized:t,payload:data}).issues)
   return { ok: problems.length === 0, problems: problems }
 }
@@ -343,12 +287,15 @@ export function validatePayload(data, term) {
 export const REVIEW_SYSTEM_PROMPT = [
   'You are a lexicographer reviewing an English vocabulary card for a Chinese university campus-safety officer (CEFR B1-B2).',
   'Judge strictly and honestly. Output JSON only, no prose.',
-  'Independently inspect every example as a potential answer reference, not just whether it repeats the pattern.',
+  'Independently inspect every example as a potential answer reference, including its Chinese meaning and usage context.',
+  'Check provided headword pronunciation, definitions, family forms, confusables and mnemonic claims. Report clear issues in field_issues; explain uncertainty in suggestions.',
+  'Treat register as usage context. Give no frequency rankings or citations without evidence, and mark uncertain usage in suggestions.',
   'Unsupported archaic/dialect/obsolete claims are not evidence for modern usage; flag that specific material. Do not invent sources.',
   'Schema:',
   '{"pos_ok":true|false,"pos_issue":"词性标注错在哪，没错就空字符串",',
   ' "collocations":[{"index":1,"idiomatic":true|false,"register":"formal|neutral|informal|technical|literary|dated","issue":"具体问题，没问题就空字符串"}],',
   ' "missing_senses":["对这个学习者常用但词条里没有的义项，没有就空数组"],',
+  ' "field_issues":["词条其它字段的具体问题，写清字段与依据，没有就空数组"],',
   ' "severity":"none|advisory|blocking","reason":"一句话","suggestions":["可供人工核实的修改建议；不编造词典出处"]}',
   'severity 判定标准：',
   '- blocking：**词性的根本性错误**（名词、形容词被标成动词），或**整条词条的释义是虚构的**（英语中不存在该义项）。这类会建立错误的词感，必须挡住。',
@@ -370,12 +317,16 @@ export async function reviewTerm(entry, opts) {
   const o = opts || {}
   const payload = {
     term: entry.term || entry.normalized,
-    senses: (entry.senses || []).map((s) => ({ pos: s.pos, def_zh: s.def_zh })),
+    senses: (entry.senses || []).map((s) => ({ pos: s.pos, def_en: s.def_en, def_zh: s.def_zh })),
+    ipa: entry.ipa || null,
+    confusables: entry.confusables || [],
+    word_family: entry.word_family || [],
+    mnemonic: entry.mnemonic || null,
     collocations: (entry.collocations || []).map((c) => ({
-      p: c.pattern, zh: c.zh,
+      p: c.pattern, zh: c.zh, register:c.register,
       examples: (c.examples || []).map(e => ({ en: e.en, zh: e.zh })),
     })),
-    source_examples: entry.source_examples || [],
+    source_examples: (entry.source_examples || []).map(e => ({en:e.en,zh:e.zh})),
   }
   const raw = await chatText({
     system: REVIEW_SYSTEM_PROMPT,
@@ -393,9 +344,10 @@ export async function reviewTerm(entry, opts) {
       !['none', 'advisory', 'blocking'].includes(j.severity) ||
       j.collocations.some(x => !x || typeof x.idiomatic !== 'boolean' || !Number.isInteger(x.index) || x.index < 1 || x.index > payload.collocations.length || (x.idiomatic === false && (typeof x.issue !== 'string' || !x.issue.trim()))) ||
       j.missing_senses.some(x => typeof x !== 'string') ||
+      (j.field_issues != null && (!Array.isArray(j.field_issues) || j.field_issues.some(x => typeof x !== 'string'))) ||
       (j.suggestions != null && (!Array.isArray(j.suggestions) || j.suggestions.some(x => typeof x !== 'string')))) return { ok: false, severity: 'unknown', issues: [], missing: [], kinds: 'parse_error', raw: String(raw).slice(0, 300) }
 
-  const issues = []
+  const issues = (j.field_issues || []).filter(Boolean).slice(0, 12)
   if (j.pos_ok === false) issues.push('词性标注：' + (j.pos_issue || '与搭配用法不符'))
   ;(j.collocations || []).forEach((x) => {
     if (x.idiomatic === false && x.issue) issues.push('第 ' + x.index + ' 条搭配：' + x.issue)
@@ -413,15 +365,6 @@ export async function reviewTerm(entry, opts) {
     suggestions: j.suggestions || [],
     raw: '',
   }
-}
-
-/** 例句里是否原样包含搭配（忽略大小写） */
-function containsChunk(sentence, pattern) {
-  const norm = (s) => ' ' + String(s || '').toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' '
-  const core = String(pattern).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim()
-  if (!core) return false
-  const parts = norm(core).trim().split(' ')
-  return parts.every((p) => norm(sentence).indexOf(p) >= 0)
 }
 
 /** 单次富化最长等待。实测云端一个词条要 4–180 秒，生成跑在后台任务里，
@@ -448,7 +391,7 @@ const LEECH_SYSTEM_PROMPT = [
   'Rules:',
   '1. Output ONLY one valid JSON object. No prose, no markdown fences.',
   '2. Rewrite the entry to be SHORTER and more CONCRETE than a normal entry:',
-  '   - exactly 2 collocations (never more), each the shortest useful chunk',
+  '   - one or two collocations (never more), each the shortest useful chunk',
   '   - prefer the highest-frequency everyday sense over rare/literary ones',
   '   - each example under 12 words, about a concrete real-life situation',
   '3. Every collocation must literally contain the target word.',
@@ -465,7 +408,7 @@ function buildLeechPrompt(term) {
     SHAPE,
     '',
     'Hard limits for this rewrite:',
-    '- collocations: EXACTLY 2, shortest possible chunks, everyday register',
+    '- collocations: 1 or 2, shortest possible chunks, everyday register',
     '- examples: exactly 1 per collocation, under 12 words, concrete situation',
     '- senses: exactly 1, plain-language Chinese definition',
     '- confusables: at most 1',

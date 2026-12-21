@@ -1,7 +1,9 @@
-import * as S from './store.js?v=139'
-import { $, closeModal, esc, openModal, speak } from './ui.js?v=139'
-import { copyText } from './exporter.js?v=139'
-import { workplaceTopics } from './topic-content.js?v=139'
+import { learningWord } from './content-quality.js?v=140'
+import { phraseSpan, patternIncludesTarget } from './phrase-match.js?v=140'
+import * as S from './store.js?v=140'
+import { $, closeModal, esc, openModal, speak } from './ui.js?v=140'
+import { copyText } from './exporter.js?v=140'
+import { workplaceTopics } from './topic-content.js?v=140'
 
 let selected = ''
 let query = ''
@@ -86,6 +88,24 @@ export function renderTopics() {
     esc(topic.exercise.check) + '</p></details></details></section>'
 }
 
+// A lookup pointer is a hint. The actual term or collocation must match before it is credited as covered.
+export function topicWordMatch(term, keys, words, cards) {
+  const lexical = value => String(value || '').trim().toLowerCase().replaceAll('’',"'")
+  const requested = lexical(term)
+  const local = words.map(word => ({ word, shown:learningWord(word) }))
+  const priority = ({word, shown}) => {
+    if ([word.normalized, shown.lemma].some(k => lexical(k) === requested)) return 3
+    if ((shown.payload?.collocations || []).some(c =>
+      patternIncludesTarget(term,c.pattern) || (phraseSpan(term,c.pattern) && c.examples?.length))) return 2
+    return keys.includes(word.normalized) ? 1 : 0
+  }
+  return local.map(row => ({...row, score:priority(row)}))
+    .filter(row => row.score && !S.isBlockedWord(row.word))
+    .sort((a,b) => Number(b.score > 1) - Number(a.score > 1) ||
+      Number(cards.some(c => c.word_id === b.word.id && !c.suspended)) -
+      Number(cards.some(c => c.word_id === a.word.id && !c.suspended)) || b.score - a.score)[0] || null
+}
+
 function showExpression(expression, showWord) {
   const [term, meaning, note, lookup] = expression
   openModal('<h3 lang="en">' + esc(term) + '</h3><p>' + esc(meaning) + '</p>' +
@@ -95,14 +115,13 @@ function showExpression(expression, showWord) {
   $('#topic-term-voice').onclick = () => readAloud(term)
   $('#topic-term-close').onclick = closeModal
   const panel = $('#topic-word-actions')
-  const keys = [lookup].flat().filter(Boolean)
-  if (!keys.length) return
-  const canStudy = (word) => word && !S.isBlockedWord(word)
+  const keys = [...new Set([term.toLowerCase(), ...[lookup].flat().filter(Boolean)])]
   const hasCard = (card, word) => String(card.word_id) === String(word.id)
-  const bindWord = (word) => {
+  const bindWord = (match) => {
+    const word = match?.word
     if (!panel.isConnected) return
     if (!word) {
-      panel.textContent = '本表达可在专题中查阅。'
+      panel.textContent = '词库中还没有这条搭配。可以复制表达，再用你的导入流程加入词库。'
       return
     }
     const cards = S.state.cards.filter((card) => hasCard(card, word))
@@ -135,15 +154,15 @@ function showExpression(expression, showWord) {
       S.syncPull().catch(() => {})
     }
   }
-  // A phrase can be stored under its headword. Prefer a word the learner already studies.
-  const local = keys.map((key) => S.state.words.find((word) => word.normalized === key))
-  const available = local.filter(canStudy)
-  const existing = available.find((word) => S.state.cards.some((card) => hasCard(card, word))) || available[0]
-  if (existing) return bindWord(existing)
-  const missing = keys.filter((_, index) => !local[index])
-  if (!missing.length) return bindWord()
+  const local = topicWordMatch(term, keys, S.state.words, S.state.cards)
+  if (local?.score > 1) return bindWord(local)
+  const missing = keys.filter(key => !S.state.words.some(w => w.normalized === key))
+  if (!missing.length) return bindWord(local)
   panel.textContent = '正在查找词条…'
-  S.findWords(missing).then((words) => bindWord(missing.map((key) => words.get(key)).find(canStudy))).catch(() => {
+  S.findWords(missing).then((words) => {
+    bindWord(topicWordMatch(term, keys, [...S.state.words, ...words.values()], S.state.cards))
+  }).catch(() => {
+    if (local) return bindWord(local)
     if (panel.isConnected) panel.textContent = '暂时无法连接词库。'
   })
 }

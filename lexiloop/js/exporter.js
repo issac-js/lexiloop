@@ -8,7 +8,7 @@
 const DOCX_CDN = 'https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js'
 
 const STRENGTH_ZH = { strong: '强', medium: '中', weak: '弱' }
-const REGISTER_ZH = { formal: '正式', neutral: '中性', spoken: '口语', informal: '非正式' }
+const REGISTER_ZH = { formal: '正式', neutral: '中性', spoken: '口语', informal: '非正式', technical:'专业术语', unverified:'待核对' }
 
 const fmtDate = (ts) => {
   const d = ts ? new Date(ts) : new Date()
@@ -34,7 +34,7 @@ export function buildMarkdown(items, opts) {
     '　｜　目标留存率：' + Math.round((o.retention || 0.9) * 100) + '%'
   )
   L.push('')
-  L.push('> 释义与搭配由 AI 生成，仅供学习参考，请以权威词典为准。')
+  L.push('> 内容含编辑核对、自动生成及原始导入材料。语域和固定程度可辅助学习，使用频率以可核查语料为准。')
   L.push('')
   L.push('---')
   L.push('')
@@ -58,14 +58,14 @@ export function buildMarkdown(items, opts) {
     if (colls.length) {
       L.push('### 固定搭配')
       L.push('')
-      L.push('| 搭配 | 语法型 | 强度 | 语域 | 释义 |')
+      L.push('| 搭配 | 语法型 | 固定程度 | 语域 | 释义 |')
       L.push('| --- | --- | --- | --- | --- |')
       colls.forEach((c) => {
         L.push(
           '| ' + (c.pattern || '') +
           ' | ' + (c.type || '') +
-          ' | ' + (STRENGTH_ZH[c.strength] || '中') +
-          ' | ' + (REGISTER_ZH[c.register] || '中性') +
+          ' | ' + (STRENGTH_ZH[c.strength] || '—') +
+          ' | ' + (REGISTER_ZH[c.register] || '待核对') +
           ' | ' + (c.zh || '') + ' |'
         )
       })
@@ -81,6 +81,17 @@ export function buildMarkdown(items, opts) {
           n++
         })
       })
+      L.push('')
+    }
+
+    const sources = (item.originalExamples || p.source_examples || []).filter(ex => ex?.en)
+    if (sources.length) {
+      if (item.sourceOnly) L.push('> 此词条暂停出题，以下只供核对。', '')
+      L.push('### 原始导入例句（供核对）', '')
+      for (const ex of sources) {
+        L.push('- ' + ex.en)
+        if (ex.zh) L.push('  ' + ex.zh)
+      }
       L.push('')
     }
 
@@ -156,7 +167,7 @@ export async function buildDocx(items, opts) {
       spacing: { after: 240 },
       children: [
         new TextRun({
-          text: '释义与搭配由 AI 生成，仅供学习参考，请以权威词典为准。',
+          text: '内容含编辑核对、自动生成及原始导入材料。语域和固定程度可辅助学习，使用频率以可核查语料为准。',
           size: 18,
           italics: true,
           color: '888888',
@@ -211,8 +222,8 @@ export async function buildDocx(items, opts) {
             children: [
               [c.pattern || '', 32],
               [c.type || '', 18],
-              [STRENGTH_ZH[c.strength] || '中', 8],
-              [REGISTER_ZH[c.register] || '中性', 10],
+              [STRENGTH_ZH[c.strength] || '—', 8],
+              [REGISTER_ZH[c.register] || '待核对', 10],
               [c.zh || '', 32],
             ].map(
               (pair) =>
@@ -250,6 +261,15 @@ export async function buildDocx(items, opts) {
           n++
         })
       })
+    }
+
+    const sources = (item.originalExamples || p.source_examples || []).filter(ex => ex?.en)
+    if (sources.length) {
+      children.push(new Paragraph({ children:[new TextRun({text:'原始导入例句',bold:true})] }))
+      for (const ex of sources) {
+        children.push(new Paragraph({ text:ex.en }))
+        if (ex.zh) children.push(new Paragraph({ text:ex.zh }))
+      }
     }
 
     if ((p.confusables || []).length) {
@@ -321,7 +341,7 @@ export function buildDocHtml(items, opts) {
   L.push('<h1>' + e(o.title || '英语搭配背诵手册') + '</h1>')
   L.push('<p class="meta">生成日期：' + e(fmtDate(o.date)) + '　词条数：' + items.length +
     '　目标留存率：' + Math.round((o.retention || 0.9) * 100) + '%</p>')
-  L.push('<p class="meta"><i>释义与搭配由 AI 生成，仅供学习参考，请以权威词典为准。（离线降级版）</i></p>')
+  L.push('<p class="meta"><i>内容含编辑核对、自动生成及原始导入材料。语域和固定程度可辅助学习，使用频率以可核查语料为准。（离线降级版）</i></p>')
 
   items.forEach((item, i) => {
     const w = item.word || {}
@@ -339,7 +359,7 @@ export function buildDocHtml(items, opts) {
       L.push('<table><tr><th>搭配</th><th>语法型</th><th>强度</th><th>语域</th><th>释义</th></tr>')
       colls.forEach((c) => {
         L.push('<tr><td>' + e(c.pattern) + '</td><td>' + e(c.type) + '</td><td>' +
-          e(STRENGTH_ZH[c.strength] || '中') + '</td><td>' + e(REGISTER_ZH[c.register] || '中性') +
+          e(STRENGTH_ZH[c.strength] || '—') + '</td><td>' + e(REGISTER_ZH[c.register] || '待核对') +
           '</td><td>' + e(c.zh) + '</td></tr>')
       })
       L.push('</table>')
@@ -350,6 +370,13 @@ export function buildDocHtml(items, opts) {
         })
       })
       L.push('</ol>')
+    }
+
+    const sources = (item.originalExamples || p.source_examples || []).filter(ex => ex?.en)
+    if (sources.length) {
+      L.push('<h3>原始导入例句</h3><ul>')
+      for (const ex of sources) L.push('<li>' + e(ex.en) + (ex.zh ? '<br>' + e(ex.zh) : '') + '</li>')
+      L.push('</ul>')
     }
 
     if ((p.confusables || []).length) {

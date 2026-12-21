@@ -143,13 +143,13 @@ async function main() {
           assert.equal(await page.locator('.modal h3').first().innerText(), 'collision');
           await page.keyboard.press('Escape');
           await report.locator('[data-topic-expression=injury]').click();
-          await page.getByText('本表达可在专题中查阅。', { exact: true }).waitFor();
+          await page.getByText(/词库中还没有这条搭配/).waitFor();
           assert.equal(await page.locator('#topic-add-card').count(), 0);
           await page.locator('#topic-term-close').click();
           const exercise = page.locator('[data-topic-section=exercise]');
           await exercise.locator(':scope > summary').click();
           await exercise.locator('[data-topic-section=answer] summary').click();
-          assert.match(await exercise.innerText(), /A driver reported damage/);
+          assert.match(await exercise.innerText(), /A caller reported damage/);
           const stateAfterReading = await page.evaluate(() => window.__QA.snapshot());
           assert.deepEqual(stateAfterReading.cards, before.cards);
           assert.deepEqual(stateAfterReading.words, before.words);
@@ -510,6 +510,39 @@ async function main() {
             assert.deepEqual(after.reviews, before.reviews);
             await layout();
           }
+        });
+        await check('curated card replacement preserves originals and typed alternatives do not become lapses', async () => {
+          await open('language-v140'); await tab('me');
+          const before = await page.evaluate(() => window.__QA.snapshot());
+          await page.locator('.content-quality-scan summary').click();
+          await page.getByRole('button',{name:'核对 grade 10 disability',exact:true}).click();
+          await page.getByText('鉴定报告给出了什么评级？',{exact:true}).waitFor();
+          assert.ok(await page.getByText('十级伤残评定',{exact:true}).count());
+          await page.keyboard.press('Escape');
+          assert.deepEqual(await page.evaluate(() => window.__QA.snapshot()), before);
+          await tab('games'); await page.locator('#g-pick').click(); await page.locator('[data-mode=quiz]').click();
+          await page.evaluate(() => { window.__qaRandom = Math.random; Math.random = () => 0.76; });
+          await page.locator('.level').first().click();
+          await page.evaluate(() => { Math.random = window.__qaRandom; });
+          const answers = {'安慰失落的人':'comfort','核实信息':'verify','报告事故':'notify','联系某人':'contact'};
+          for (let i=0;i<4;i++) {
+            const prompt = await page.locator('#main .term').first().innerText();
+            await page.locator('#quiz-in').fill(answers[prompt]);
+            await page.locator('#quiz-in').press('Enter');
+            if (prompt === '安慰失落的人') await page.locator('.verdict.good').getByText(/两种说法/).waitFor();
+            if (prompt === '报告事故') await page.locator('.verdict.unsure').waitFor();
+            await page.locator('#quiz-next').click();
+          }
+          await page.getByText(/其他正确表达 1.*待核对 1/).waitFor();
+          assert.equal((await page.evaluate(() => window.__QA.snapshot())).reviews.length,0);
+          await page.locator('#quiz-credit').click();
+          await page.waitForFunction(() => window.__QA.snapshot().reviews.length === 3);
+          const after = await page.evaluate(() => window.__QA.snapshot());
+          assert.equal(after.reviews.find(r=>r.word_id===1)?.verdict,'alt');
+          assert.equal(after.reviews.find(r=>r.word_id===1)?.grade,3);
+          assert.ok(after.reviews.every(r=>r.word_id!==3 && r.grade!==1));
+          assert.deepEqual(after.words,before.words);
+          await layout();
         });
         if (variant.full) {
           await check('daily focus has one entry and runs end-to-end without changing FSRS or daily reviews', async () => {
