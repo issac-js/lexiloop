@@ -18,6 +18,7 @@ PUBLIC_FILES = (
     'js/topic-content.js', 'js/topics.js',
     'js/oral-practice.js',
     'js/store.js', 'js/ui.js', 'js/views.js', 'js/content-review.js', 'js/content-quality.js',
+    'js/phrase-match.js', 'js/reviewed-language.js',
 )
 
 

@@ -26,14 +26,14 @@ export const workplaceTopics = [
       collision: ['collision', '碰撞', 'report a minor collision', 'collision'],
       'rear-end': ['be involved in a rear-end collision', '卷入一起追尾事故', '这个搭配可描述事故类型，具体责任另行确认。', 'rear-end'],
       'different account': ['give a different account', '说法不同', '可交代陈述有出入，再分别说明各自怎么说。', 'give a different account'],
-      injury: ['report any injuries', '报告是否有人受伤', 'Neither driver reported any injuries. 两名司机都未报告受伤。', ['injury', 'any injuries']],
+      injury: ['report any injuries', '报告伤情', 'Neither driver reported any injuries. 两名司机都未报告受伤。', ['injury', 'any injuries']],
       'contact details': ['record contact details', '记录联系方式', 'Could I get your name and a number where we can reach you?', 'contact details'],
       witness: ['witness the incident', '目击事件', '亲眼看到可说 witness the incident。尚未确认时可说 might have witnessed it。', 'witness'],
       liability: ['liability', '依法承担的责任', 'determine liability · Who was at fault? 常用于口头询问谁有过错。', 'liability'],
     },
     exercise: {
       cue: '停车场有人报告车门受损。他没有看到碰撞，也没有报告受伤。用两句英文交班，说明情况来源和目前掌握的信息。',
-      answer: 'A driver reported damage to his car door in the parking lot. He said he did not see a collision and did not report any injuries during the call.',
+      answer: 'A caller reported damage to a car door in the parking lot. He said he hadn’t seen a collision and reported no injuries.',
       check: '交代谁报告了车损，并把未目击碰撞和未收到伤情报告分别写清。',
     },
   },
@@ -80,7 +80,8 @@ export const workplaceTopics = [
     subtitle: '目击时间、位置、飞行方向',
     keywords: '无人机 飞行 目击 影像 drone sighting flying footage direction',
     intake: [
-      ['确认观察位置和时间', 'Where were you when you saw the drone, and when was that?'],
+      ['确认观察位置', 'Where were you when you saw the drone?'],
+      ['确认目击时间', 'What time did you see it?'],
       ['确认是否仍能看到', 'Can you still see the drone from where you are?'],
       ['确认最后看到的飞行方向', 'Which way was it moving when you last saw it?'],
     ],
@@ -117,7 +118,7 @@ export const workplaceTopics = [
     keywords: '人员失踪 失联 下落 最后见到 missing person last seen reach contact whereabouts',
     intake: [
       ['最后一次见到对方', 'When and where did you last see them?'],
-      ['最后一次联系', 'When did you last hear from them?'],
+      ['最后一次收到对方消息', 'When did you last hear from them?'],
     ],
     handover: [
       ['来电人表示联系不上对方', 'The caller said they had been unable to reach the student.'],
@@ -151,7 +152,7 @@ export const workplaceTopics = [
     keywords: '医疗转运 就医 送医 救护车 接人 出发 到院 交接 medical transport ambulance patient transfer pickup pick-up hospital handover',
     intake: [
       ['确认接人地点', 'Where should the transport team meet you?'],
-      ['确认接收医院', 'Which hospital is expecting the patient?'],
+      ['确认接收医院', 'Which hospital are they taking the patient to?'],
       ['确认转运是否安排妥当', 'Has transport been arranged yet?'],
     ],
     handover: [
@@ -194,7 +195,7 @@ export const workplaceTopics = [
     handover: [
       ['双方说法有出入', 'The two residents gave different accounts of what happened.'],
       ['通话时未收到伤情报告', 'No injuries were reported during the call.'],
-      ['已听取双方说法，争执起因待核实', 'We have heard from both sides. We have yet to confirm how the dispute started.'],
+      ['已听取双方说法，争执起因待核实', 'We’ve heard from both sides. We haven’t confirmed how the dispute started.'],
     ],
     report: [
       'At 7:20 p.m., a resident reported a [[verbal dispute]] in a shared kitchen. The resident said the other person had insulted them. The second resident [[gave a different account|different account]] and said they had only asked the first resident to lower their voice. A third resident said they had heard raised voices but had not seen how the disagreement began.',
@@ -209,7 +210,7 @@ export const workplaceTopics = [
       'different account': ['give a different account', '说法不同', '用 One person said ... The other said ... 分别交代两种说法。', 'give a different account'],
       statement: ['take a statement from someone', '记录某人的陈述', '陈述者可说 give a statement to someone。', 'statement'],
       witness: ['potential witness', '可能提供证言的人', '可继续写清对方亲眼看到、亲耳听到，或只是听别人转述。', 'witness'],
-      'lodge a complaint': ['lodge a complaint', '正式提出投诉', '也可说 file a complaint。询问投诉办法时可说 asked how to lodge a complaint。', ['lodge a complaint', 'lodge', 'file a complaint']],
+      'lodge a complaint': ['lodge a complaint', '正式提出投诉', '口头可说 make a complaint。正式提交，美式常用 file a complaint，lodge a complaint 也可用。地区偏好来自图书语料，未测接警口语频率。', ['lodge a complaint', 'lodge', 'file a complaint']],
       'follow up with': ['follow up with the resident', '向住户跟进', '有进展后联系对方可说 get back to the resident。', ['follow up with', 'follow up']],
     },
     exercise: {

@@ -2,27 +2,27 @@
  * views.js — 全部页面
  * 每个页面导出 render()（返回 HTML）与 bind()（挂载事件），由 app.js 调度。
  */
-import * as S from './store.js?v=139'
-import * as FSRS from './fsrs.js?v=139'
-import { assessContent, repairDraft, learningWord, clozeOf } from './content-quality.js?v=139'
-import { CARD_TYPES, ENRICH_CONCURRENCY, RECOMMENDED_SETTINGS } from './config.js?v=139'
+import * as S from './store.js?v=140'
+import * as FSRS from './fsrs.js?v=140'
+import { assessContent, repairDraft, learningWord, clozeOf } from './content-quality.js?v=140'
+import { CARD_TYPES, ENRICH_CONCURRENCY, RECOMMENDED_SETTINGS } from './config.js?v=140'
 import {
   esc, $, $$, toast, fail, ok, openModal, closeModal, confirmDialog,
   icon, LOGO_SVG, speak, fmtDateCN, relTime, STRENGTH_ZH, REGISTER_ZH,
   listEnVoices, getVoicePref, setVoicePref, getTheme, applyTheme,
-} from './ui.js?v=139'
-import * as AUTH from './cloud.js?v=139'
-import * as ENRICH from './enrich.js?v=139'
-import * as EXP from './exporter.js?v=139'
-import { createReviewRunner, parseReviewReport, auditEntry, REVIEW_VERSION, REVIEW_TIMEOUT_MS } from './content-review.js?v=139'
-export { REVIEW_TIMEOUT_MS } from './content-review.js?v=139'
-import { parseImport, skippedLines, DEFAULT_MAX_WORDS } from './importer.js?v=139'
-import { bindTopics, renderTopics } from './topics.js?v=139'
+} from './ui.js?v=140'
+import * as AUTH from './cloud.js?v=140'
+import * as ENRICH from './enrich.js?v=140'
+import * as EXP from './exporter.js?v=140'
+import { createReviewRunner, parseReviewReport, auditEntry, REVIEW_VERSION, REVIEW_TIMEOUT_MS } from './content-review.js?v=140'
+export { REVIEW_TIMEOUT_MS } from './content-review.js?v=140'
+import { parseImport, skippedLines, DEFAULT_MAX_WORDS } from './importer.js?v=140'
+import { bindTopics, renderTopics } from './topics.js?v=140'
 
 import {
   judgeTyped, reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview, coachingFeedback, inflectionFeedback, articleDifference, reviewStatusText,
   HIT, ALT, WRONG, UNSURE,
-} from './judge.js?v=139'
+} from './judge.js?v=140'
 
 /* ═════════════════════════ 通用片段 ═════════════════════════ */
 
@@ -68,8 +68,9 @@ export function collocationBlock(c, opts) {
   const meta = [
     '<span class="chip">' + esc(c.type || '') + '</span>',
     '<span class="chip ' + (c.strength === 'strong' ? 'strong' : c.strength === 'weak' ? 'weak' : '') + '">' +
-      esc(STRENGTH_ZH[c.strength] || c.strength || '') + '</span>',
-    '<span class="chip">' + esc(REGISTER_ZH[c.register] || c.register || '') + '</span>',
+      esc(c.strength ? '搭配固定程度 ' + (STRENGTH_ZH[c.strength] || c.strength) : '') + '</span>',
+    '<span class="chip">' + esc(REGISTER_ZH[c.register] || c.register || '语域待核对') + '</span>',
+    '<span class="chip">' + (c.provenance === 'editorial' ? '编辑核对' : '频率未核实') + '</span>',
   ].join('')
   // 例句可点读（标准美音），来源标注区分「AI 生成」与「你的文档」
   const examples = (c.examples || []).map((e) =>
@@ -419,6 +420,7 @@ const reviewer = createReviewRunner({
   review(word, opts) {
     const p = word.payload || {}
     return ENRICH.reviewTerm({ term: word.lemma || word.normalized, senses: p.senses || [],
+      ipa:p.ipa, confusables:p.confusables, word_family:p.word_family, mnemonic:p.mnemonic,
       collocations: p.collocations || [], source_examples: p.source_examples || [] }, opts)
   },
   persist: (word, report) => S.putReviewReport(word, report),
@@ -1024,7 +1026,7 @@ export function sessionProgress() {
 export {
   normalizeAns, judgeTyped, looksLikeEnglishPhrase, reviewSemantics, cachedVerdict, cachedReview,
   clearJudgeCache, HIT, ALT, WRONG, UNSURE,
-} from './judge.js?v=139'
+} from './judge.js?v=140'
 
 const REG_ZH = { formal: '正式', neutral: '中性', spoken: '口语', informal: '非正式' }
 
@@ -1309,17 +1311,17 @@ export function renderStudy() {
   session.say = null
 
   if (type === 'production') {
-    const senses = (p.senses || []).map((s) => s.def_zh).filter(Boolean).join('；')
-    const patterns = (p.collocations || []).slice(0, 3).map((c) => c.zh).filter(Boolean).join('　/　')
-    front =
-      '<div class="ask">用英语说出来 / 打出来</div>' +
-      '<div class="term small">' + esc(senses || word.lemma) + '</div>' +
-      (patterns ? '<div class="ipa">搭配提示：' + esc(patterns) + '</div>' : '')
+    const sense = (p.senses || []).find(x => x.def_zh)?.def_zh
+    const chunk = (p.collocations || []).find(c => c.pattern && c.zh && c.examples?.length)
+    const cue = chunk?.zh || sense || ''
+    const target = chunk?.pattern || word.lemma
+    front = '<div class="ask">用英语表达下面的意思</div>' +
+      '<div class="term small">' + esc(cue || word.lemma) + '</div>'
     revealLabel = '看英文'
-    const target = (p.collocations && p.collocations.length && p.collocations[0].pattern) || word.lemma
-    interactive = { kind: 'type', expected: String(target).replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim(), zh: senses || patterns }
+    if (cue) interactive = { kind:'type', expected:String(target).replace(/\([^)]*\)/g,' ').replace(/\s+/g,' ').trim(), zh:cue }
   } else if (type === 'cloze') {
-    const cz = clozeOf(word)
+    const draft = repairDraft(S.wordOf(card))
+    const cz = clozeOf(word, draft && !word.payload?.language_revision ? 0 : card.reps || 0)
     session.cloze = cz || null
     if (cz) {
       front = '<div class="ask">按句意填写空缺，注意词形（单复数、时态、语态）</div>' +
@@ -2833,7 +2835,8 @@ function openWordDetail(group, onChanged) {
   const word = group.word
   const cards = group.cards
   if (!word || !cards.length) return
-  const p = word.payload || {}
+  const shown = learningWord(word)
+  const p = shown.payload || {}
   const ipa = p.ipa && (p.ipa.uk || p.ipa.us)
   const allSuspended = cards.every((c) => c.suspended)
 
@@ -2850,7 +2853,7 @@ function openWordDetail(group, onChanged) {
   }).join('')
 
   openModal(
-    '<h3>' + esc(word.lemma || word.normalized) +
+    '<h3>' + esc(shown.lemma || word.normalized) +
     (ipa ? ' <span class="tiny">/' + esc(String(ipa).replace(/\//g, '')) + '/</span>' : '') + '</h3>' +
     '<p class="sub">' + esc(cards[0].deck) + '　｜　' + cards.length + ' 张卡' +
     '　｜　' + esc(verifyLabel(word)) + '</p>' +
@@ -2874,7 +2877,7 @@ function openWordDetail(group, onChanged) {
     const draft = repairDraft(word)
     openWordCorrection(word, onChanged, draft?.payload, draft?.source)
   }
-  $('#wd-speak').onclick = () => { if (!speak(word.lemma)) fail('当前环境不支持朗读') }
+  $('#wd-speak').onclick = () => { if (!speak(shown.lemma)) fail('当前环境不支持朗读') }
 
   $('#wd-regen').onclick = async () => {
     if (word.verification_status === 'corrected' && !(await confirmDialog({ title: '重新生成会覆盖人工修正的内容', sub: '请先保留已核实的内容，确认仍要重新生成。', okText: '重新生成' }))) return
@@ -3378,7 +3381,7 @@ function verifyLabel(w) {
   if (st === 'flagged') return 'AI 生成 · 待审核（内容可能有问题）'
   if (st === 'suspect') return 'AI 生成 · 待审核（生成校验未通过）'
   if (st === 'reviewed') return 'AI 生成 · 已复核（有改进建议）'
-  if (st === 'verified') return '模型复核未发现问题（非权威核验）'
+  if (st === 'verified') return '模型复核未发现明显问题，语料频率与权威出处待核实'
   return confidenceLabel(((w && w.payload) || {}).confidence)
 }
 
@@ -3423,10 +3426,16 @@ function reviewPanelHTML() {
   const st = reviewStatus()
   const running = !!(st && st.running)
   const resume = st && st.ruleVersion === REVIEW_VERSION && !running && st.done < st.total
-  const suspects = S.state.words.filter(w => assessContent(w).issues.length)
-  return '<details class="content-quality-scan"><summary style="min-height:44px;cursor:pointer;">参考用法检查：' + suspects.length + ' / ' + S.state.words.length + ' 个已加载词条需核对</summary><p class="tiny">本地规则检查，不调用 AI，不代表全库权威核验。练习会使用已核实的替代内容，问题内容会被跳过。保存修正后，词库原文才会更新。</p>' +
-    suspects.slice(0, 30).map(w => '<button class="btn sm" data-quality-word="' + w.id + '" style="min-height:44px;margin:4px;">核对 ' + esc(w.lemma || w.normalized) + '</button>').join('') +
-    (suspects.length > 30 ? '<p>仅列出前 30 个，请修正后继续检查。</p>' : '') + '</details>' + reviewProgressHTML() + '<div class="btn-group">' +
+  const studied = new Set(S.state.cards.filter(c => !c.suspended && c.reps > 0).map(c => c.word_id))
+  const suspects = S.state.words.map(w => ({ w, q:assessContent(w) }))
+    .filter(x => x.q.issues.length)
+    .sort((a,b) => Number(!!b.q.editorial) - Number(!!a.q.editorial) ||
+      Number(studied.has(b.w.id)) - Number(studied.has(a.w.id)))
+  const edited = suspects.filter(x => x.q.editorial).length
+  return '<details class="content-quality-scan"><summary style="min-height:44px;cursor:pointer;">参考用法检查：' + suspects.length + ' / ' + S.state.words.length + ' 个已加载词条需核对</summary><p class="tiny">本地规则先检查出题条件。你可以预览编辑修订，保存后更新词库内容。主动开启模型复核时，会发送词条正文（含音标、释义、搭配、原始例句、易混词、同族词与助记）。含敏感信息的内容请先在本地核对。</p>' +
+    (edited ? '<p class="tiny">有 ' + edited + ' 条编辑核对的修订可预览，优先显示；其后按已学词条排序。</p>' : '') +
+    suspects.slice(0, Math.max(30, edited)).map(({w,q}) => '<button class="btn sm" data-quality-word="' + w.id + '" style="min-height:44px;margin:4px;">核对 ' + esc(q.editorial?.payload.lemma || w.lemma || w.normalized) + '</button>').join('') +
+    (suspects.length > Math.max(30, edited) ? '<p>其余待核对词条也可在各词条详情中查看。</p>' : '') + '</details>' + reviewProgressHTML() + '<div class="btn-group">' +
     '<button class="btn' + (running ? '' : ' primary') + '" id="me-review-learned"' +
     (running ? ' disabled' : '') + '>' + (resume && st.scope === 'learned' ? '继续复核已学词条' : '复核已学词条') + '</button>' +
     '<button class="btn" id="me-review-all"' + (running ? ' disabled' : '') + '>' +
@@ -4142,9 +4151,18 @@ function openExport() {
     if (scope === 'mastered') list = list.filter(FSRS.isMastered)
     if (deck) list = list.filter((c) => c.deck === deck)
 
-    const items = list
-      .map((c) => ({ card: c, word: S.learningWordOf(c) }))
-      .filter((x) => x.word && !S.isBlockedWord(S.wordOf(x.card)))
+    const seen = new Set()
+    const items = list.flatMap(card => {
+      const original = S.wordOf(card)
+      if (!original || seen.has(original.id)) return []
+      seen.add(original.id)
+      const sources = original.payload?.source_examples || []
+      const blocked = S.isBlockedWord(original)
+      if (blocked && !sources.length) return []
+      const word = blocked ? {lemma:original.lemma, normalized:original.normalized, payload:{}}
+        : S.learningWordOf(card)
+      return [{card, word, originalExamples:sources, sourceOnly:blocked}]
+    })
 
     if (!items.length) return fail('该范围内没有词条')
 

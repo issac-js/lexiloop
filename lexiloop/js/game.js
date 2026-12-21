@@ -1,22 +1,23 @@
+import { clozeForExample } from './content-quality.js?v=140'
 /** game.js — 趣味玩法：限时配对 / 打字听写 / 情景闯关 / AI 情景对话 / 连胜
  *
  * 设计约束：游戏是"主动回忆的另一张皮"，不是替代 FSRS。
  * 因此游戏本身不计分；结束时给一个**可选**的"把这次表现记进复习计划"，
  * 由用户自己决定是否写入调度（避免游戏手感污染记忆曲线）。
  */
-import * as S from './store.js?v=139'
-import * as CLOUD from './cloud.js?v=139'
-import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=139'
+import * as S from './store.js?v=140'
+import * as CLOUD from './cloud.js?v=140'
+import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=140'
 import {
   normalizeAns, judgeTyped, buildChoices, whyNote, whyBlockHTML, verdictHTML,
   reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview,
   dataStateCard,
   HIT, ALT, WRONG, UNSURE,
-} from './views.js?v=139'
-import * as LABS from './labs.js?v=139'
-import * as FOCUS from './focus.js?v=139'
-import * as TRANSFER from './transfer.js?v=139'
-import * as ORAL from './oral-practice.js?v=139'
+} from './views.js?v=140'
+import * as LABS from './labs.js?v=140'
+import * as FOCUS from './focus.js?v=140'
+import * as TRANSFER from './transfer.js?v=140'
+import * as ORAL from './oral-practice.js?v=140'
 
 const G = { mode: null, match: null, dict: null, quiz: null, chat: null, timer: null, story: null, size: 0 }
 
@@ -125,7 +126,7 @@ function allScenarios() {
         id: 'tp:' + t.topic,
         title: short,
         topic: t.topic,
-        opening: 'Hi, I need your help with something about ' + short + '. Could you walk me through it?',
+        opening: 'Hi, I’m calling Campus Safety for help. Can I tell you what happened?',
       }
     })
   return builtIn.concat(dynamic)
@@ -1062,9 +1063,11 @@ function hydrateStars() {
 
 function topicsList() {
   const byTopic = new Map()
+  const seen = new Set()
   S.state.cards.forEach((c) => {
     const w = S.learningWordOf(c)
-    if (!w || S.isBlockedWord(w)) return
+    if (!w || c.suspended || seen.has(w.id) || S.isBlockedWord(w)) return
+    seen.add(w.id)
     const p = w.payload || {}
     const zh = ((p.senses || [])[0] || {}).def_zh
     const topic = String(p.topic || '').trim()
@@ -1088,11 +1091,9 @@ function startQuiz(topic, list) {
     const kind = kinds[Math.floor(Math.random() * kinds.length)]
     if (kind === 'cloze') {
       const c = colls[Math.floor(Math.random() * colls.length)]
-      const core = String(c.pattern).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim()
-      const ex = c.examples[0]
-      const re = new RegExp(core.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
-      if (core && re.test(ex.en)) {
-        qs.push({ kind, item, sentence: ex.en.replace(re, '________'), zh: ex.zh || '', expected: core })
+      const q = clozeForExample(item.term, c, c.examples[0], '', true)
+      if (q) {
+        qs.push({ kind, item, ...q, expected:q.answer })
         return
       }
       qs.push({ kind: 'type-en', item, expected: item.term })
@@ -1102,7 +1103,7 @@ function startQuiz(topic, list) {
     else qs.push({ kind, item, expected: item.zh })
   })
   G.mode = 'quiz'
-  G.quiz = { topic, qs, i: 0, ok: 0, wrong: [], answered: null, done: false, credited: false }
+  G.quiz = { topic, qs, i:0, ok:0, alts:0, wrong:[], results:[], answered:null, done:false, credited:false }
 }
 
 function quizStars(okN, total) {
@@ -1116,15 +1117,15 @@ function quizStars(okN, total) {
 function renderQuiz() {
   const q = G.quiz
   if (q.done) {
-    const stars = quizStars(q.ok, q.qs.length)
-    const key = QUIZ_KEY(q.topic)
+    const stars = quizStars(q.ok + q.alts, q.qs.length)
     if (stars > getStars(q.topic)) setStars(q.topic, stars)
     const total = q.qs.length
     return '<h1 class="page">情景闯关<span class="sub">结束</span></h1>' +
       '<div class="empty"><div class="big">' + '★'.repeat(stars) + '☆'.repeat(3 - stars) + '</div>' +
-      '<p class="tiny">' + q.topic + '</p>' +
+      '<p class="tiny">' + esc(q.topic) + '</p>' +
       '<p class="tiny">答对 ' + q.ok + ' / ' + total +
-      (stars > 0 ? '　｜　<b>通关！</b>' : '　｜　差一点，再来一次') + '</p>' +
+      '　｜　其他正确表达 ' + q.alts + '　｜　待核对 ' + q.results.filter(r => r.verdict === UNSURE).length +
+      (stars > 0 ? '　｜　<b>通关！</b>' : '') + '</p>' +
       (q.wrong.length ? '<p class="tiny" style="text-align:left;">错的：' +
         q.wrong.map((w) => '<b>' + esc(w) + '</b>').join('、') + '</p>' : '') +
       '<div class="btn-group" style="justify-content:center;margin-top:16px;">' +
@@ -1158,10 +1159,9 @@ function renderQuiz() {
   return '<h1 class="page">' + esc(q.topic) + '<span class="sub">' + (q.i + 1) + ' / ' + q.qs.length +
     '　｜　对 ' + q.ok + '</span></h1>' +
     '<div class="card">' + prompt +
-    (a ? '<div class="verdict ' + (a.ok ? 'good' : 'bad') + '">' +
-      (a.ok ? '答对了' : '不对，答案是 <b>' + esc(a.expected) + '</b>') +
-      (a.given ? '　你写的：' + esc(a.given) : '') + '</div>' +
-      (!a.ok ? whyBlockHTML(cur.item) : '') : '') +
+    verdictHTML(a) +
+    (a?.verdict === UNSURE && !a.reviewing && !a.reviewed && looksLikeEnglishPhrase(a.given)
+      ? '<button class="btn sm" id="quiz-review" style="min-height:44px;">核对这个表达</button>' : '') +
     (cur.kind !== 'choice-zh' && !a
       ? '<input class="input ans-in" id="quiz-in" placeholder="打出来，回车提交" autocomplete="off" spellcheck="false">'
       : '') +
@@ -1179,13 +1179,35 @@ function bindQuiz(cb) {
   // 否则这里抛错会中断 bindQuiz 后面所有按钮的绑定（包括返回按钮）
   const cur = q.done ? null : q.qs[q.i]
 
+  const record = (r, given) => {
+    q.answered = { ...r, given, expected:cur.expected, sentence:cur.sentence || '' }
+    q.results[q.i] = { id:cur.item.id, verdict:r.verdict, ok:r.ok, assisted:cur.kind === 'choice-zh' }
+    if (r.verdict === HIT) q.ok++
+    if (r.verdict === ALT) q.alts++
+    if (r.verdict === WRONG) q.wrong.push(cur.item.term)
+  }
   const submit = () => {
-    const inp = $('#quiz-in')
-    const given = inp ? inp.value : ''
-    const r = judgeTyped(given, cur.expected)
-    q.answered = { ok: r.ok, given, expected: cur.expected }
-    if (r.ok) q.ok++
-    else if (!q.wrong.includes(cur.item.term)) q.wrong.push(cur.item.term)
+    if (q.answered) return
+    const given = $('#quiz-in')?.value || ''
+    record(judgeTyped(given, cur.expected, {sentence:cur.sentence, zh:cur.zh || cur.item.zh}), given)
+    cb()
+  }
+  const review = $('#quiz-review')
+  if (review && cur) review.onclick = async () => {
+    const owner = q.answered
+    const user = S.state.user?.id
+    owner.reviewing = true
+    cb()
+    const result = await reviewSemantics({expected:cur.expected, given:owner.given,
+      sentence:cur.sentence || '', zh:cur.zh || cur.item.zh,
+      chat:CLOUD.chatText, model:S.state.settings.llm_model || undefined})
+    if (G.quiz !== q || q.answered !== owner || S.state.user?.id !== user) return
+    if (result.verdict) record({ok:result.verdict === ALT, verdict:result.verdict},owner.given)
+    q.answered.reviewing = false
+    q.answered.reviewed = true
+    q.answered.feedback = result.feedback || null
+    q.answered.reviewReason = result.reason
+    q.answered.referenceInvalid = ['reference_invalid','reference_unknown'].includes(result.reason)
     cb()
   }
   if (cur && cur.kind !== 'choice-zh' && !q.answered) {
@@ -1197,9 +1219,7 @@ function bindQuiz(cb) {
       if (q.answered) return
       const opt = (q.options || [])[Number(btn.dataset.opt)]
       if (!opt) return
-      q.answered = { ok: !!opt.ok, given: opt.text, expected: cur.expected }
-      if (opt.ok) q.ok++
-      else if (!q.wrong.includes(cur.item.term)) q.wrong.push(cur.item.term)
+      record({ok:!!opt.ok, verdict:opt.ok ? HIT : WRONG, choiceMode:true}, opt.text)
       cb()
     }
   })
@@ -1215,9 +1235,7 @@ function bindQuiz(cb) {
   if (credit) credit.onclick = async () => {
     credit.disabled = true
     credit.textContent = '写入中…'
-    const okList = q.qs.filter((x) => !q.wrong.includes(x.item.term)).map((x) => x.item)
-    const badList = q.qs.filter((x) => q.wrong.includes(x.item.term)).map((x) => x.item)
-    const n = await moduleCredit(okList, true) + await moduleCredit(badList, false)
+    const n = await S.creditGrades(q.results)
     q.credited = true
     ok('已写入 ' + n + ' 个词')
     cb()

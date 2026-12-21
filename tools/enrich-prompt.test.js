@@ -21,7 +21,7 @@ test('提示词要求 pos 与 senses 一致', () => {
 
 test('仍保留条数上限，避免提示词失控', () => {
   assert.match(SRC, /senses: at most 2/);
-  assert.match(SRC, /collocations: 4 to 5 items/);
+  assert.match(SRC, /collocations: 1 to 5 attested items/);
 });
 
 test('提示词要求搭配的 type/pattern 与词性一致', () => {

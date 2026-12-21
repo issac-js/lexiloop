@@ -5,12 +5,12 @@
  * 再异步推到云端；换设备登录时从云端整体拉回。单用户跨设备不会并发改同一张卡，
  * 因此采用「以云端为权威 + 本地乐观更新」的简单模型。
  */
-import { db, getSession } from './cloud.js?v=139'
-import { LS_KEYS, DEFAULT_SETTINGS } from './config.js?v=139'
-import { learningWord, assessContent, repairDraft } from './content-quality.js?v=139'
-import * as FSRS from './fsrs.js?v=139'
+import { db, getSession } from './cloud.js?v=140'
+import { LS_KEYS, DEFAULT_SETTINGS } from './config.js?v=140'
+import { learningWord, assessContent, repairDraft } from './content-quality.js?v=140'
+import * as FSRS from './fsrs.js?v=140'
 /* 目标完成度的纯算术单独成模块，方便离线单测（工具页与今日页共用同一口径）。 */
-export { goalCompletion } from './goal-metrics.js?v=139'
+export { goalCompletion } from './goal-metrics.js?v=140'
 
 export const state = {
   booted: false,
@@ -978,13 +978,11 @@ export async function putWord(normalized, lemma, payload) {
     confidence: payload && typeof payload.confidence === 'number' ? payload.confidence : null,
     updated_at: new Date().toISOString(),
   }
-  /* 生成时的形态校验结果（enrich.js 写在 payload 里）同步到独立列 ——
-     否则它只藏在 JSON 里，既查不动也统计不了。
-     **只在有值时带上这两个键**：upsert 不更新未提供的列，
-     所以重新生成一个已修正的词条不会把 corrected 冲成 null。 */
-  if (payload && payload.verification_status) {
-    row.verification_status = payload.verification_status
-    row.verify_note = payload.verify_note || null
+  const current = state.words.find(w => w.normalized === normalized)
+  if (!current || current.lemma !== lemma || JSON.stringify(current.payload) !== JSON.stringify(payload)) {
+    row.verification_status = payload?.verification_status || null
+    row.verify_note = payload?.verify_note || null
+    row.verified_at = null
   }
   const res = await db().from('words').upsert(row, { onConflict: 'normalized' }).select()
   if (res.error) throw res.error
@@ -1372,8 +1370,8 @@ export function blockReason(w) {
      在这里挡掉会让卡片无声消失、把真正的问题藏起来。fail-open。 */
   if (!w) return ''
   const st = w.verification_status
-  if (st === 'flagged' || st === 'suspect') return 'review'
   const quality = assessContent(w)
+  if ((st === 'flagged' || st === 'suspect') && !quality.editorial) return 'review'
   const p = learningWord(w, quality).payload
   const senses = Array.isArray(p.senses) ? p.senses.filter((x) => x && (x.def_zh || x.def_en)) : []
   const colls = Array.isArray(p.collocations) ? p.collocations.filter((x) => x && x.pattern) : []
@@ -1684,13 +1682,16 @@ export async function creditGrades(list, opts) {
   const isTest = o.isTest !== undefined ? o.isTest === true : state.testSession === true
   let n = 0
   let asked = 0
+  const seen = new Set()
   for (const it of list || []) {
-    if (it.verdict === 'unsure') continue
+    if (it.verdict === 'unsure' || seen.has(it.id)) continue
     if (!isTest && !dailyReviewAllowance()) break
-    const card = state.cards.find((c) => c.word_id === it.id)
-    if (!card) continue
+    const card = state.cards.find((c) => c.word_id === it.id && !c.suspended)
+    if (!card || isBlockedWord(wordOf(card))) continue
+    seen.add(it.id)
     asked++
-    const grade = typeof it.grade === 'number' ? it.grade : gradeFromPerformance(it.ok, it.ms)
+    const grade = typeof it.grade === 'number' ? it.grade
+      : it.verdict === 'alt' ? 3 : gradeFromPerformance(it.ok, it.ms)
     const res = applyGrade(card, grade, { isTest })
     // 三个新维度跟着日志一起落库：判分结论（命中/替代/待复核）、是否用了提示、
     // 是否靠选项辅助。没有它们，"待复核有多少"和"多少分是提示帮忙拿的"永远算不出来。
