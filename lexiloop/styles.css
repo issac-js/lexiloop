@@ -560,6 +560,14 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.6; }
   padding: 0; cursor: pointer; transition: transform .1s;
 }
 .mm-cell:hover { transform: scale(1.35); }
+/* 触屏：17px 方块小于 WCAG 2.5.8 的 24px 下限（iOS 上尤其难点中）。
+   只放大方块本身、不扩热区 —— 相邻词块的扩热区会互相覆盖，误触词卡。
+   24px 是密集数据图元可接受的最小值；44pt 只留给主操作按钮。 */
+@media (pointer: coarse) {
+  .mm-grid { gap: 6px; }
+  .mm-cell { width: 24px; height: 24px; border-radius: 5px; }
+  .mm-cell:hover { transform: none; }
+}
 
 /* ── 搭配对战 ── */
 .hp { height: 9px; background: var(--surface-2); border-radius: 5px; overflow: hidden; margin-top: 3px; }

@@ -1,23 +1,23 @@
-import { clozeForExample } from './content-quality.js?v=140'
+import { clozeForExample } from './content-quality.js?v=141'
 /** game.js — 趣味玩法：限时配对 / 打字听写 / 情景闯关 / AI 情景对话 / 连胜
  *
  * 设计约束：游戏是"主动回忆的另一张皮"，不是替代 FSRS。
  * 因此游戏本身不计分；结束时给一个**可选**的"把这次表现记进复习计划"，
  * 由用户自己决定是否写入调度（避免游戏手感污染记忆曲线）。
  */
-import * as S from './store.js?v=140'
-import * as CLOUD from './cloud.js?v=140'
-import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=140'
+import * as S from './store.js?v=141'
+import * as CLOUD from './cloud.js?v=141'
+import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=141'
 import {
   normalizeAns, judgeTyped, buildChoices, whyNote, whyBlockHTML, verdictHTML,
   reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview,
   dataStateCard,
   HIT, ALT, WRONG, UNSURE,
-} from './views.js?v=140'
-import * as LABS from './labs.js?v=140'
-import * as FOCUS from './focus.js?v=140'
-import * as TRANSFER from './transfer.js?v=140'
-import * as ORAL from './oral-practice.js?v=140'
+} from './views.js?v=141'
+import * as LABS from './labs.js?v=141'
+import * as FOCUS from './focus.js?v=141'
+import * as TRANSFER from './transfer.js?v=141'
+import * as ORAL from './oral-practice.js?v=141'
 
 const G = { mode: null, match: null, dict: null, quiz: null, chat: null, timer: null, story: null, size: 0 }
 

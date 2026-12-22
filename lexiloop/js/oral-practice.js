@@ -1,5 +1,5 @@
-import * as S from './store.js?v=140'
-import { $, $$, confirmDialog, esc, fail, speak } from './ui.js?v=140'
+import * as S from './store.js?v=141'
+import { $, $$, confirmDialog, esc, fail, speak } from './ui.js?v=141'
 
 // Fictional calls. The two versions train the same conversational move.
 const prompts = [

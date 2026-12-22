@@ -2,27 +2,27 @@
  * views.js — 全部页面
  * 每个页面导出 render()（返回 HTML）与 bind()（挂载事件），由 app.js 调度。
  */
-import * as S from './store.js?v=140'
-import * as FSRS from './fsrs.js?v=140'
-import { assessContent, repairDraft, learningWord, clozeOf } from './content-quality.js?v=140'
-import { CARD_TYPES, ENRICH_CONCURRENCY, RECOMMENDED_SETTINGS } from './config.js?v=140'
+import * as S from './store.js?v=141'
+import * as FSRS from './fsrs.js?v=141'
+import { assessContent, repairDraft, learningWord, clozeOf } from './content-quality.js?v=141'
+import { CARD_TYPES, ENRICH_CONCURRENCY, RECOMMENDED_SETTINGS } from './config.js?v=141'
 import {
   esc, $, $$, toast, fail, ok, openModal, closeModal, confirmDialog,
   icon, LOGO_SVG, speak, fmtDateCN, relTime, STRENGTH_ZH, REGISTER_ZH,
   listEnVoices, getVoicePref, setVoicePref, getTheme, applyTheme,
-} from './ui.js?v=140'
-import * as AUTH from './cloud.js?v=140'
-import * as ENRICH from './enrich.js?v=140'
-import * as EXP from './exporter.js?v=140'
-import { createReviewRunner, parseReviewReport, auditEntry, REVIEW_VERSION, REVIEW_TIMEOUT_MS } from './content-review.js?v=140'
-export { REVIEW_TIMEOUT_MS } from './content-review.js?v=140'
-import { parseImport, skippedLines, DEFAULT_MAX_WORDS } from './importer.js?v=140'
-import { bindTopics, renderTopics } from './topics.js?v=140'
+} from './ui.js?v=141'
+import * as AUTH from './cloud.js?v=141'
+import * as ENRICH from './enrich.js?v=141'
+import * as EXP from './exporter.js?v=141'
+import { createReviewRunner, parseReviewReport, auditEntry, REVIEW_VERSION, REVIEW_TIMEOUT_MS } from './content-review.js?v=141'
+export { REVIEW_TIMEOUT_MS } from './content-review.js?v=141'
+import { parseImport, skippedLines, DEFAULT_MAX_WORDS } from './importer.js?v=141'
+import { bindTopics, renderTopics } from './topics.js?v=141'
 
 import {
   judgeTyped, reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview, coachingFeedback, inflectionFeedback, articleDifference, reviewStatusText,
   HIT, ALT, WRONG, UNSURE,
-} from './judge.js?v=140'
+} from './judge.js?v=141'
 
 /* ═════════════════════════ 通用片段 ═════════════════════════ */
 
@@ -1026,7 +1026,7 @@ export function sessionProgress() {
 export {
   normalizeAns, judgeTyped, looksLikeEnglishPhrase, reviewSemantics, cachedVerdict, cachedReview,
   clearJudgeCache, HIT, ALT, WRONG, UNSURE,
-} from './judge.js?v=140'
+} from './judge.js?v=141'
 
 const REG_ZH = { formal: '正式', neutral: '中性', spoken: '口语', informal: '非正式' }
 

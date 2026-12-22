@@ -1,12 +1,12 @@
-import { judgeSentenceOrder, HIT, ALT, UNSURE } from './judge.js?v=140'
+import { judgeSentenceOrder, HIT, ALT, UNSURE } from './judge.js?v=141'
 /** labs.js — P2 玩法：搭配对战 / 拖拽组句 / 语音跟读
  *
  * 与 game.js 的关系：labs 自己不持有 mode 状态，由 game.js 用 hasLab/renderLab/bindLab
  * 三个入口调用，避免两个模块互相 import 成环。
  */
-import * as S from './store.js?v=140'
-import { $, $$, esc, icon, toast, fail, ok, speak } from './ui.js?v=140'
-import { normalizeAns, buildChoices, whyNote, whyBlockHTML, verdictHTML } from './views.js?v=140'
+import * as S from './store.js?v=141'
+import { $, $$, esc, icon, toast, fail, ok, speak } from './ui.js?v=141'
+import { normalizeAns, buildChoices, whyNote, whyBlockHTML, verdictHTML } from './views.js?v=141'
 
 export const LAB_MODES = ['battle', 'sentence', 'speech']
 
