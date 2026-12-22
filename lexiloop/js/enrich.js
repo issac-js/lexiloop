@@ -1,4 +1,4 @@
-import { phraseSpan, patternIncludesTarget } from './phrase-match.js?v=140'
+import { phraseSpan, patternIncludesTarget } from './phrase-match.js?v=141'
 /**
  * enrich.js — 词条富化：让大模型给出「地道固定搭配 + 例句」
  *
@@ -8,8 +8,8 @@ import { phraseSpan, patternIncludesTarget } from './phrase-match.js?v=140'
  *   2. 结构层面：强制 JSON 输出，字段枚举固定
  *   3. 校验层面：本地规则闸门，不通过的一律丢弃（宁可少，不可假）
  */
-import { assessContent, repairDraft } from './content-quality.js?v=140'
-import { chatText, pickModelAfter } from './cloud.js?v=140'
+import { assessContent, repairDraft } from './content-quality.js?v=141'
+import { chatText, pickModelAfter } from './cloud.js?v=141'
 
 export const PROMPT_VERSION = 'colloc-v4'
 

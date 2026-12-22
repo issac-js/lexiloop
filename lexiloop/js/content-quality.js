@@ -1,5 +1,5 @@
-import { phraseSpan } from './phrase-match.js?v=140'
-import { reviewedLanguageDraft, languageReferenceValid } from './reviewed-language.js?v=140'
+import { phraseSpan } from './phrase-match.js?v=141'
+import { reviewedLanguageDraft, languageReferenceValid } from './reviewed-language.js?v=141'
 
 /** Learning eligibility is separate from raw cloud content. No network, writes or FSRS. */
 export const QUALITY_VERSION = 'reference-v2'
