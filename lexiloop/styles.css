@@ -279,6 +279,9 @@ h3.sec { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 18px 0 
   outline: none;
   transition: border-color 0.15s;
 }
+/* WebKit 会将下拉选项的完整文本宽度算进页面滚动范围。 */
+select.input { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#api-cloud .field { overflow: hidden; }
 .input:focus { border-color: var(--brand); }
 textarea.input { resize: vertical; min-height: 120px; line-height: 1.6; }
 .input-group { display: flex; gap: 8px; }
@@ -765,3 +768,16 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.6; }
   cursor: pointer;
 }
 .topic-status { margin: 4px 0; flex-basis: 100%; }
+
+/* 轻量计划 */
+.pace-label { color: var(--brand); font-size: 14px; font-weight: 650; }
+.pace h2 { font-size: 22px; line-height: 1.4; margin: 12px 0; }
+.pace .progress { height: 7px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+.pace .progress i { display: block; height: 100%; background: var(--brand); }
+.pace .btn { margin-top: 8px; }
+.pace .tiny, .pace-switch p { margin: 7px 0; }
+.pace-switch .row { gap: 8px; }
+.pace-switch select { width: 0; min-width: 0; font-size: 16px; }
+.pace-switch .btn { flex: none; }
+.pace-call, .pace-detail details { margin-top: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
+.pace-detail summary { cursor: pointer; padding: 12px 0; font-size: 14px; min-height: 44px; }

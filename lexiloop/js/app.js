@@ -5,12 +5,12 @@
  * `from './xxx.js?v=N'` 的 N 加一**（含 index.html 里的 app.js），
  * 否则用户会拿到旧模块、出现「新代码调用旧导出」这类诡异报错。
  */
-import * as S from './store.js?v=141'
-import * as V from './views.js?v=141'
-import * as AUTH from './cloud.js?v=141'
-import * as FSRS from './fsrs.js?v=141'
-import * as GAME from './game.js?v=141'
-import { $, $$, esc, icon, LOGO_SVG, toast, fail, ok, applyTheme, getTheme } from './ui.js?v=141'
+import * as S from './store.js?v=142'
+import * as V from './views.js?v=142'
+import * as AUTH from './cloud.js?v=142'
+import * as FSRS from './fsrs.js?v=142'
+import * as GAME from './game.js?v=142'
+import { $, $$, esc, icon, LOGO_SVG, toast, fail, ok, applyTheme, getTheme } from './ui.js?v=142'
 
 const TABS = [
   { k: 'today', label: '今日', icon: 'today' },
@@ -96,6 +96,7 @@ function shellHTML() {
  *  角标说 1、按钮说 1、但实际出的卡不一样，是最典型的"应用坏了"观感。
  *  （旧实现把 min(卡数, 词配额) 拼在一起，两个单位不同的数相加，数字必然对不上。） */
 function badgeCount() {
+  if (S.lightPlan()) return '' // 不用红色角标催促加练
   const n = S.buildQueue().length
   return n > 0 ? (n > 99 ? '99+' : n) : ''
 }
@@ -189,6 +190,10 @@ function render() {
 }
 
 function go(tab) {
+  if (tab === 'quick-call') {
+    GAME.startQuickCall()
+    tab = 'games'
+  }
   if (tab === 'study' && current !== 'study') V.resetSession()
   // 已经在练习场时再点一次 = 回到模式选择（移动端惯例）。
   // 没有这条，用户进了某个子模式后想回首页只能找页面里的返回按钮 ——

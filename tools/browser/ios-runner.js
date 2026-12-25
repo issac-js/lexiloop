@@ -39,6 +39,16 @@ trigger.onclick = async () => {
     }
     return measurements;
   });
+  await check('Safari light plan and one optional work call', async () => {
+    await reset('light-busy'); await tap('#pace-save');
+    assert(S.dailyReviewLimit() === 50 && S.newAllowance() === 0, 'Bad initial budget');
+    assert(document.querySelector('#pace-heading')?.textContent.includes('10 张'), 'Round not bounded');
+    await tap('#quick-call');
+    assert(!document.querySelector('#oral-reference'), 'Reference shown early');
+    await tap('#oral-answered'); await tap('[data-oral-outcome=alternate]'); await tap('#oral-exit');
+    assert(document.querySelector('#pace-heading') && !S.dailyReviewed(), 'Oral practice affected review');
+    await reset('normal');
+  });
   await check('Safari oral response lets learners speak before opening the reference', async () => {
     await reset('oral-practice'); await tap('[data-tab=games]'); await tap('#g-oral'); await tap('#oral-start');
     assert(!document.querySelector('#oral-reference'), 'Reference shown before speaking');

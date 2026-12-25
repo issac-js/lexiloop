@@ -40,6 +40,7 @@ export const CARD_TYPES = {
 export const RECOMMENDED_LEARN_STEP_DAYS = 1
 
 export const RECOMMENDED_SETTINGS = {
+  light_minutes: 0,           // 轻量计划由本人开启
   daily_new: 8,               // 每日新学词数
   daily_max_review: 300,      // 每日正式作答上限（含新学、重试与练习计入）
   target_retention: 0.9,      // 目标留存率 90%

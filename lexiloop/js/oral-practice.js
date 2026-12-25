@@ -1,5 +1,5 @@
-import * as S from './store.js?v=141'
-import { $, $$, confirmDialog, esc, fail, speak } from './ui.js?v=141'
+import * as S from './store.js?v=142'
+import { $, $$, confirmDialog, esc, fail, speak } from './ui.js?v=142'
 
 // Fictional calls. The two versions train the same conversational move.
 const prompts = [
@@ -35,6 +35,14 @@ const prompts = [
     { cue: 'I haven’t been able to reach my friend all evening.', answer: 'When did you last hear from them?' },
     { cue: 'My roommate hasn’t replied since they went out.', answer: 'When did you last get a message or a call from them?' },
   ], note: '这里问的是最后收到消息的时间。还需要见面时间时，可以另问 When did you last see them?' },
+  { id: 'handoff', title: '确认交接位置', versions: [
+    { cue: 'The ambulance is here, but we can’t find the entrance.', answer: 'Which gate are you at? I can help you find the entrance.' },
+    { cue: 'We’re outside a building. Where should we meet you?', answer: 'What building name can you see from there?' },
+  ], note: '先确认对方眼前能辨认的标志，避免猜测位置。' },
+  { id: 'separate', title: '先确认眼下是否安全', versions: [
+    { cue: 'He followed me out of the room and he’s still yelling.', answer: 'Are you somewhere safe right now?' },
+    { cue: 'We had an argument. She’s right outside my door.', answer: 'Are you safe where you are?' },
+  ], note: '这一步只确认当前安全状况，再根据现场情况跟进。' },
   { id: 'drone', title: '确认是否仍能看到', versions: [
     { cue: 'I saw a drone above the courtyard a moment ago.', answer: 'Can you still see it from where you are?' },
     { cue: 'There was a drone moving toward the sports field.', answer: 'Is the drone still in sight?' },
@@ -83,9 +91,16 @@ function savePractice(change) {
   }
 }
 
-export function startOralPractice() {
+export function oralToday() {
+  const progress = readPractice(S.state.user?.id).progress
+  const rows = Object.values(progress).filter(r => r?.day === S.todayKey())
+  return { total: rows.length, independent: rows.filter(r => ['target', 'alternate'].includes(r.result)).length }
+}
+
+export function startOralPractice(quick = false) {
   const owner = S.state.user?.id
-  active = { owner, practice: readPractice(owner), view: 'home', draft: {}, error: '' }
+  active = { owner, practice: readPractice(owner), view: 'home', draft: {}, error: '', quick }
+  if (quick) showRound()
 }
 
 function available() {
@@ -95,16 +110,19 @@ function available() {
     return !last || last.day < today
   })
   // New self-selected items come first, then the oldest scheduled practice.
-  const priority = (item) => active.practice.progress[item.id]?.day || (item.id.startsWith('custom-') ? '' : '9999')
-  return pending.sort((a, b) => priority(a).localeCompare(priority(b)))
+  const priority = (item) => active.practice.progress[item.id]?.day || (item.id.startsWith('custom-') ? '' : active.quick ? '0000' : '9999')
+  // 快练先给上次看过参考的场景换一种问法，下一次练过后轮换。
+  const retry = item => active.quick && active.practice.progress[item.id]?.result === 'reference' &&
+    !active.practice.progress[item.id]?.retry ? 0 : 1
+  return pending.sort((a, b) => retry(a) - retry(b) || priority(a).localeCompare(priority(b)))
 }
 
 function showRound() {
   active.day = S.todayKey()
-  active.round = available().slice(0, 3).map(item => {
+  active.round = available().slice(0, active.quick ? 1 : 3).map(item => {
     const last = active.practice.progress[item.id]
     const version = last?.version === 0 ? 1 : 0
-    return { item, version, ...item.versions[version] }
+    return { item, version, retry: last?.result === 'reference' && !last.retry, ...item.versions[version] }
   })
   if (!active.round.length) return
   Object.assign(active, { view:'answer', index:0, results:[], transcript:false, guided:false, error:'' })
@@ -153,6 +171,13 @@ function renderPrompt() {
 }
 
 function renderSummary() {
+  if (active.quick) {
+    const question = active.round[0]
+    return '<h2>这一句练完了</h2><p>本次自评 · ' + outcomes[active.results[0]] + '</p>' +
+      '<p class="muted">下次换个问法，再试着自己接话。能把意思说清楚就好。</p>' +
+      '<details><summary>再看一句参考</summary><p lang="en">' + esc(question.answer) + '</p></details>' +
+      '<p class="tiny">仅本机自评，不改变卡片排程。</p>'
+  }
   return '<h2>本轮自评</h2><ul>' + Object.entries(outcomes).map(([key, label]) =>
     '<li>' + label + ' ' + active.results.filter(result => result === key).length + ' 题</li>').join('') +
     '</ul><button class="btn primary" id="oral-home">返回口头练习</button>'
@@ -165,7 +190,7 @@ export function renderOralPractice() {
     view === 'summary' ? renderSummary() : renderPrompt()
   return '<h1 class="page" id="oral-heading" tabindex="-1">听来电，练回应</h1><div class="card">' + body +
     (active.error ? '<p role="status" class="tiny">' + esc(active.error) + '</p>' : '') +
-    '</div><button class="btn block" id="oral-exit">返回练习场</button>'
+    '</div><button class="btn block" id="oral-exit">' + (active.quick ? '回到今日' : '返回练习场') + '</button>'
 }
 
 export function bindOralPractice(render, exit) {
@@ -176,7 +201,7 @@ export function bindOralPractice(render, exit) {
     $(focus)?.focus()
   }
   const on = (id, handler) => { const button = $('#' + id); if (button) button.onclick = handler }
-  on('oral-exit', exit)
+  on('oral-exit', () => exit(s.quick))
   on('oral-home', () => { s.view = 'home'; redraw('#oral-heading') })
   on('oral-start', () => { showRound(); redraw('#oral-play') })
   on('oral-create', () => {
@@ -232,7 +257,7 @@ export function bindOralPractice(render, exit) {
       if (s.view !== 'review') return
       const result = button.dataset.oralOutcome
       const { item, version } = s.round[s.index]
-      savePractice(data => { data.progress[item.id] = { day:s.day, version, result } })
+      savePractice(data => { data.progress[item.id] = { day:S.todayKey(), version, result, retry: !!s.round[s.index].retry } })
       s.results.push(result)
       s.index++
       s.transcript = false

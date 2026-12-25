@@ -2,27 +2,29 @@
  * views.js — 全部页面
  * 每个页面导出 render()（返回 HTML）与 bind()（挂载事件），由 app.js 调度。
  */
-import * as S from './store.js?v=141'
-import * as FSRS from './fsrs.js?v=141'
-import { assessContent, repairDraft, learningWord, clozeOf } from './content-quality.js?v=141'
-import { CARD_TYPES, ENRICH_CONCURRENCY, RECOMMENDED_SETTINGS } from './config.js?v=141'
+import { TIME_CHOICES, planMinutes, dueForecast, repeatSignals } from './goal-metrics.js?v=142'
+import { oralToday } from './oral-practice.js?v=142'
+import * as S from './store.js?v=142'
+import * as FSRS from './fsrs.js?v=142'
+import { assessContent, repairDraft, learningWord, clozeOf } from './content-quality.js?v=142'
+import { CARD_TYPES, ENRICH_CONCURRENCY, RECOMMENDED_SETTINGS } from './config.js?v=142'
 import {
   esc, $, $$, toast, fail, ok, openModal, closeModal, confirmDialog,
   icon, LOGO_SVG, speak, fmtDateCN, relTime, STRENGTH_ZH, REGISTER_ZH,
   listEnVoices, getVoicePref, setVoicePref, getTheme, applyTheme,
-} from './ui.js?v=141'
-import * as AUTH from './cloud.js?v=141'
-import * as ENRICH from './enrich.js?v=141'
-import * as EXP from './exporter.js?v=141'
-import { createReviewRunner, parseReviewReport, auditEntry, REVIEW_VERSION, REVIEW_TIMEOUT_MS } from './content-review.js?v=141'
-export { REVIEW_TIMEOUT_MS } from './content-review.js?v=141'
-import { parseImport, skippedLines, DEFAULT_MAX_WORDS } from './importer.js?v=141'
-import { bindTopics, renderTopics } from './topics.js?v=141'
+} from './ui.js?v=142'
+import * as AUTH from './cloud.js?v=142'
+import * as ENRICH from './enrich.js?v=142'
+import * as EXP from './exporter.js?v=142'
+import { createReviewRunner, parseReviewReport, auditEntry, REVIEW_VERSION, REVIEW_TIMEOUT_MS } from './content-review.js?v=142'
+export { REVIEW_TIMEOUT_MS } from './content-review.js?v=142'
+import { parseImport, skippedLines, DEFAULT_MAX_WORDS } from './importer.js?v=142'
+import { bindTopics, renderTopics } from './topics.js?v=142'
 
 import {
   judgeTyped, reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview, coachingFeedback, inflectionFeedback, articleDifference, reviewStatusText,
   HIT, ALT, WRONG, UNSURE,
-} from './judge.js?v=141'
+} from './judge.js?v=142'
 
 /* ═════════════════════════ 通用片段 ═════════════════════════ */
 
@@ -795,6 +797,74 @@ function computeStreak() {
   return streak
 }
 
+function timeOptions(value, classic) {
+  return (classic ? '<option value="0">原计划 · 按到期卡学习</option>' : '') +
+    TIME_CHOICES.map(m => '<option value="' + m + '"' + (m === value ? ' selected' : '') + '>' + m + ' 分钟</option>').join('')
+}
+
+function planSwitch(plan) {
+  if (S.isTestSession()) return ''
+  return '<div class="pace-switch">' +
+    (plan ? '' : '<p class="muted">今天想少学一点？每轮最多 10 张，给开口练习留点时间。</p>') +
+    '<div class="row"><select class="input grow" id="pace-time" aria-label="每日学习时间">' +
+    timeOptions(plan?.minutes || 25, !!plan) + '</select>' +
+    '<button class="btn soft" id="pace-save">' + (plan ? '保存计划' : '开启轻量计划') + '</button></div>' +
+    '<p class="tiny">每天沿用，可随时切回。轻量计划按作答达标，新词和抽测可选。</p></div>'
+}
+
+function callButton() {
+  const oral = oralToday()
+  return '<button id="quick-call" class="btn soft block">' +
+    (oral.total ? '再练一句工作回应' : '听一通来电，开口接一句') + '</button>' +
+    '<p class="tiny center">' + (oral.total ? '本机今日自评 ' + oral.total + ' 题 · 独立回应 ' + oral.independent + ' 题' :
+      '先说再对照 · 可跳过，不计作答次数') + '</p>'
+}
+
+function lightToday(greet, queue, due, fresh, allow) {
+  const gp = S.goalProgress()
+  const p = gp.light
+  const used = gp.doneReview
+  const round = Math.min(queue, S.roundSize())
+  const target = Math.min(gp.goal, used + queue)
+  const done = gp.met
+  const capped = used >= p.limit
+  const progress = done ? 100 : target ? Math.floor(100 * Math.min(1, used / target)) : 0
+  const overdue = S.overdueCards().length
+  const freshLeft = Math.min(fresh, allow)
+  const reason = S.isRestDay() ? '今天是休息日，只复习。' :
+    S.newWordsPaused() ? '有 ' + overdue + ' 张跨日逾期卡，先暂停新词。' :
+    fresh && !freshLeft && due && !capped ? '今天优先复习，暂不加新词。' : ''
+  const newCount = S.newIntroducedToday()
+  const gs = S.goalStats(30)
+  return '<h1 class="page">' + greet + '<span class="sub">' + esc(fmtDateCN(Date.now())) + ' · 轻量计划</span></h1>' +
+    '<section class="card pace" aria-labelledby="pace-heading">' +
+    '<div class="row between"><span class="pace-label">每天 ' + p.minutes + ' 分钟</span>' +
+    '<span class="tiny">含口语 ' + p.oral + ' 分钟</span></div>' +
+    '<h2 id="pace-heading">' + (done ? '今日已达标，可以收工了' :
+      !p.limit ? '今天暂停正式作答' : !queue ? '当前没有到期任务' :
+        '这轮只学 ' + round + ' 张') + '</h2>' +
+    (target || done ? '<div class="progress"><i style="width:' + progress + '%"></i></div>' : '') +
+    '<p class="muted">' + (done ? '接下来都可选。' : round ? '正式作答 ' + target + ' 次即可达标。' : '') +
+    '今日已答 ' + used + ' 次，共 ' + gp.doneCards + ' 张不同卡片。</p>' +
+    (p.easeOff ? '<p class="tiny">最近 3 个学习日通过率约 ' + p.accuracy + '%，今天最多加 2 个新词。累了就停。</p>' : '') +
+    (reason ? '<p class="tiny">' + reason + '</p>' : '') +
+    '<button class="btn block ' + (done ? 'ghost' : 'primary') + '" id="start-study"' + (round ? '' : ' disabled') + '>' +
+    (round ? (done ? '自选加练' : '开始学习') + '（' + round + ' 张）' : capped ? '已达到今日作答上限' : '当前没有到期任务') + '</button>' +
+    (due > 0 ? '<p class="tiny center">当前到期 ' + due + ' 张，未做的保留原到期日，不必一次清空。</p>' : '') +
+    '<div class="pace-call">' + callButton() + '</div></section>' +
+    '<section class="card pace-detail"><div class="card-head"><h2>今天的安排</h2><span class="tiny">近 30 天达标 ' + gs.hit + ' 天</span></div>' +
+    '<div class="metrics">' + metric('作答上限', p.limit, ' 次') + metric('已学新词', newCount, ' 个') +
+    metric('还可新学', freshLeft, ' 个') + '</div>' +
+    '<details><summary>怎么算的？</summary><p class="tiny">卡片约 ' + (p.minutes - p.oral) + ' 分钟。' +
+    (p.samples >= 3 ? '参考最近 ' + p.samples + ' 个有用时记录的学习日，' : '历史用时不足，') +
+    '按每次约 ' + p.seconds + ' 秒估算，每次新学、重试和计入计划的练习都占次数。实际时间会有差异。</p>' +
+    (!p.limit ? '<p class="tiny">正式作答上限设为 0，可在「我的」调整。</p>' :
+    '<p class="tiny">每天最多 4 个新词，先给到期卡留位置。正式作答满 ' + gp.goal +
+    ' 次或做完当前首轮即可达标，至少实际作答一次。首轮有到期卡时先复习，新词留到加练。原有达标记录保留，卡片可能稍后再次到期。</p>') + '</details>' +
+    '<details><summary>调整时间或切回原计划</summary>' + planSwitch(p) + '</details></section>' +
+    renderMiniHeat() + '<p class="tiny center">上次同步：' + (S.state.syncAt ? relTime(S.state.syncAt) : '尚未同步') + '</p>'
+}
+
 export function renderToday() {
   // 数据还没到位时，这里必须整体让位给状态卡：
   // 否则 due/fresh 全是 0 → 显示"今天的任务完成了"，冷启动看到的是**假的完成**。
@@ -820,10 +890,12 @@ export function renderToday() {
   const hour = new Date().getHours()
   const greet = hour < 6 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
 
+  if (S.lightPlan()) return lightToday(greet, queueLen, due, freshWords, allow)
   return (
     '<h1 class="page">' + greet + '<span class="sub">' + esc(fmtDateCN(Date.now())) +
-    '　｜　已完成 ' + today.total + ' 次复习' + (today.new_words ? '，新学 ' + today.new_words + ' 个词' : '') + '</span></h1>' +
+    '　｜　已完成 ' + today.total + ' 次作答' + (today.new_words ? '，新学 ' + today.new_words + ' 个词' : '') + '</span></h1>' +
 
+    (S.isTestSession() ? '' : '<div class="card tight">' + planSwitch(null) + '</div>') +
     goalCard() +
 
     '<div class="card">' +
@@ -864,7 +936,7 @@ export function renderToday() {
     '<div class="card tight">' +
     '<div class="row between">' +
     '<div><div class="tiny">连续打卡</div><div style="font-size:20px;font-weight:600;">' + streak + ' 天</div></div>' +
-    '<div class="center"><div class="tiny">今日复习</div><div style="font-size:20px;font-weight:600;">' + today.total + '</div></div>' +
+    '<div class="center"><div class="tiny">今日作答</div><div style="font-size:20px;font-weight:600;">' + today.total + '</div></div>' +
     '<div style="text-align:right;"><div class="tiny">同步状态</div><div style="font-size:13px;font-weight:500;color:var(--ink-2);">' +
     (S.state.syncAt ? relTime(S.state.syncAt) : '尚未同步') + '</div></div>' +
     '</div></div>' +
@@ -906,6 +978,29 @@ function renderMiniHeat() {
 }
 
 export function bindToday(go) {
+  const call = $('#quick-call')
+  if (call) call.onclick = () => go('quick-call')
+  const save = $('#pace-save')
+  if (save) save.onclick = async () => {
+    if (S.state.syncing || S.state.load.phase !== 'ready') return fail('请先完成同步再调整计划')
+    const owner = S.state.user?.id
+    const value = planMinutes($('#pace-time').value)
+    const before = S.state.settings.light_minutes
+    save.disabled = true
+    S.state.settings.light_minutes = value
+    try {
+      await S.pushSettings()
+    } catch (e) {
+      if (owner !== S.state.user?.id) return
+      S.state.settings.light_minutes = before
+      save.disabled = false
+      return fail('计划未同步，请稍后重试')
+    }
+    if (owner !== S.state.user?.id) return
+    S.saveLocal()
+    if (value) S.markGoalIfMet()
+    if (save.isConnected) go('today')
+  }
   const b = $('#start-study')
   if (b) b.onclick = () => go('study')
   // 抽测入口：直接切到练习场 —— 那里有高亮的「每周抽测」卡片。
@@ -966,6 +1061,7 @@ export function resetSession(mode) {
   session.say = null        // 本卡朗读计划 {text, hint}
   session.mode = mode === 'weak' ? 'weak' : 'normal'
   session.queue = session.mode === 'weak' ? S.buildWeakQueue() : S.buildQueue()
+  if (S.lightPlan()) session.queue = session.queue.slice(0, S.roundSize())
   session.index = 0
   session.done = 0
   session.attempts = 0
@@ -985,6 +1081,7 @@ export function resetSession(mode) {
   session.options = null
   session.assistShown = false
   session.weak = []
+  session.recent = []
   session.graded = 0
   session.byGrade = { 1: 0, 2: 0, 3: 0, 4: 0 }
 }
@@ -1026,7 +1123,7 @@ export function sessionProgress() {
 export {
   normalizeAns, judgeTyped, looksLikeEnglishPhrase, reviewSemantics, cachedVerdict, cachedReview,
   clearJudgeCache, HIT, ALT, WRONG, UNSURE,
-} from './judge.js?v=141'
+} from './judge.js?v=142'
 
 const REG_ZH = { formal: '正式', neutral: '中性', spoken: '口语', informal: '非正式' }
 
@@ -1231,14 +1328,14 @@ export function renderStudy() {
         summaryBar(g) +
         '</div>' +
         '<p class="tiny" style="margin:10px 0 0;">' +
-        (rate >= 80 ? '状态很好，按这个节奏走。'
+        (S.lightPlan() ? '下次先试着自己说，再对照参考。' : rate >= 80 ? '状态很好，按这个节奏走。'
           : rate >= 50 ? '中规中矩 —— 标了"忘了/吃力"的词明天会优先回来。'
           : '这次偏吃力。别硬扛：把标了"忘了"的词交给「只练薄弱词」再过一遍，比继续加新词有效。') +
         (mins ? '　本次用时约 ' + mins + ' 分钟。' : '') +
         (session.hintedCount ? '　其中 ' + session.hintedCount + ' 张是没想起来、直接看答案的（已按"需要加强"记分）。' : '') +
         '</p>' +
         '</div>' +
-        (session.weak.length
+        (session.weak.length && !S.lightPlan()
           ? '<div class="card">' +
             '<div class="card-head"><h2>本次薄弱的 ' + session.weak.length + ' 个词</h2></div>' +
             '<div class="chips">' + session.weak.slice(0, 20).map((x) =>
@@ -1264,6 +1361,20 @@ export function renderStudy() {
         '<button class="btn ghost" id="study-done-back">返回今日</button>' +
         '</div></div>'
       )
+    }
+
+    if (S.lightPlan() && !S.isTestSession()) {
+      const queue = S.buildQueue().length
+      const tail = session.recent || []
+      const slow = tail.length === 5 && tail.filter(r => r.ms >= 30000).length >= 3
+      const hard = tail.length >= 3 && tail.filter(r => r.grade <= 2).length >= 3
+      return '<h1 class="page">学习</h1><section class="card pace">' +
+        '<h2>' + (!S.dailyReviewAllowance() ? '已达到今日作答上限' : session.graded ? '这一轮完成了' : '当前没有到期任务') + '</h2>' +
+        '<p class="muted">' + (S.goalProgress().met ? '今天已达标。' : '') + '今日已答 ' + S.dailyReviewed() + ' 次。</p>' +
+        (hard || slow ? '<p>最近几题' + (hard ? '有些吃力' : '用时较长') + '，建议先歇一歇。</p>' : '') +
+        '<button class="btn primary block" id="study-done-back">回到今日</button>' + callButton() +
+        (queue ? '<button class="btn ghost block" id="study-again">自选加练（' + Math.min(S.roundSize(), queue) + ' 张）</button>' : '') +
+        '</section>' + summary
     }
 
     return (
@@ -1559,6 +1670,8 @@ export function bindStudy(go, onChanged) {
 
   const emptyLib = $('#study-empty-lib')
   if (emptyLib) emptyLib.onclick = () => { if (go) go('library'); else onChanged() }
+  const call = $('#quick-call')
+  if (call) call.onclick = () => go('quick-call')
   const again = $('#study-again')
   if (again) again.onclick = () => { resetSession(); onChanged() }
 
@@ -1568,7 +1681,7 @@ export function bindStudy(go, onChanged) {
   const weakFromSummary = $('#study-weak')
   const weakAll = $('#study-weak-all')
   const goWeak = () => {
-    const n = S.buildWeakQueue().length
+    const n = Math.min(S.buildWeakQueue().length, S.lightPlan() ? S.roundSize() : 20)
     if (!n) return fail('还没有薄弱词 —— 薄弱 = 忘记次数 ≥ 2 次的卡，先在正式学习里多评几张')
     resetSession('weak')
     ok('薄弱词专练：' + n + ' 张')
@@ -1891,6 +2004,8 @@ export function bindStudy(go, onChanged) {
       }
       session.done = session.attempts      // 兼容仍读 done 的老代码
       session.graded++
+      session.recent.push({ grade, ms: observation.total_ms > 120000 ? null : observation.total_ms })
+      if (session.recent.length > 5) session.recent.shift()
       session.hinted = null
       session.byGrade[grade] = (session.byGrade[grade] || 0) + 1
       if (grade <= 2) {
@@ -1913,7 +2028,7 @@ export function bindStudy(go, onChanged) {
       // （只在还有计划内卡片时插 —— 否则 1 张的轮次会被撑成 2 张）
       if (grade <= 2) session.stumble = (session.stumble || 0) + 1
       else session.stumble = 0
-      if (session.stumble >= 2 && morePlanned) {
+      if (!S.lightPlan() && session.stumble >= 2 && morePlanned) {
         /* 挑哪张"轻松卡"：**必须避开最近刚复习过的**，且不要每次都抽同一张。
            旧实现是 `state.cards.find(...)` —— 数组顺序稳定，命中永远是最先那张，
            结果同一条"已掌握"卡被反复抽出来当缓冲。2026-10-19 用户实测：
@@ -1952,7 +2067,7 @@ export function bindStudy(go, onChanged) {
       session.interactive = null
 
       // 尊重调度器的 10 分钟重学间隔，不把尚未到期的错卡立即塞回当前队列。
-      if (grade === 1) toast('这张卡已安排 10 分钟后重学，本轮不提前重复', 'ok')
+      if (grade === 1 && !S.lightPlan()) toast('这张卡已安排 10 分钟后重学，本轮不提前重复', 'ok')
 
       onChanged()
 
@@ -3092,7 +3207,7 @@ export function renderStats() {
   if (!S.state.reviewRows && !S.state.reviewRowsLoading) {
     S.pullMetrics().then(() => {
       const r = window.__lexiloopRender
-      if (r) r()
+      if (r && $('#stats-forecast')) r()
     }).catch(() => {})
   }
   const metricsCard = memoryMetricsCard()
@@ -3108,18 +3223,17 @@ export function renderStats() {
 
   /* ── 遗忘曲线与到期预测（用来代替"只看连胜数字"） ── */
   const now = Date.now()
-  // 未来 14 天每天到期的卡片数
-  const forecast = []
-  for (let i = 0; i < 14; i++) {
-    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0); dayStart.setDate(dayStart.getDate() + i)
-    const dayEnd = new Date(dayStart); dayEnd.setDate(dayEnd.getDate() + 1)
-    const n = cards.filter((c) => {
-      if (c.suspended) return false
-      const t = c.due ? new Date(c.due).getTime() : 0
-      return t >= dayStart.getTime() && t < dayEnd.getTime()
-    }).length
-    forecast.push({ label: i === 0 ? '今天' : '+' + i, n })
-  }
+  const { days, overdue } = dueForecast(cards.filter(c => !c.suspended && c.status !== 'new' && S.inScope(c)), now)
+  const forecast = days.map((n, i) => ({ label: i === 0 ? '今天' : '+' + i, n }))
+  const week = days.slice(0, 7).reduce((n, v) => n + v, 0)
+  const fortnight = days.reduce((n, v) => n + v, 0)
+  const peak = Math.max(...days)
+  const peakDate = new Date(now)
+  peakDate.setDate(peakDate.getDate() + days.indexOf(peak))
+  const repeats = repeatSignals(S.state.reviewRows || [], S.todayKey)
+  const byId = new Map(cards.map(c => [String(c.id), c]))
+  const difficult = [...new Set(repeats.ids.map(id => byId.get(String(id))).filter(c => c && !c.suspended && S.inScope(c))
+    .map(c => S.learningWordOf(c)?.lemma).filter(Boolean))].slice(0, 3)
   const forecastMax = Math.max.apply(null, [1].concat(forecast.map((f) => f.n)))
 
   // 记忆保持率曲线：取已学卡片的 stability 中位数，按 FSRS 的 R(t) 画 30 天
@@ -3186,7 +3300,21 @@ export function renderStats() {
     '<div class="card-head"><h2>记忆保持率曲线</h2></div>' +
     curveHTML +
     '<div class="row between" style="margin-top:14px;align-items:flex-end;gap:3px;">' + forecastHTML + '</div>' +
-    '<p class="tiny" style="margin:8px 0 0;">未来 14 天每天到期的卡片数 —— 柱子堆得越高，那天越要留时间。</p>' +
+    '<h3 id="stats-forecast">到期预览</h3><p class="muted">含今天，7 天内 ' + week + ' 张 · 14 天内 ' + fortnight + ' 张</p>' +
+    '<p class="tiny">另有跨日逾期 ' + overdue + ' 张。' +
+    (peak ? (peakDate.getMonth() + 1) + ' 月 ' + peakDate.getDate() + ' 日最多，' + peak + ' 张。' : '') +
+    '仅统计当前范围内已排期的下次复习，不含新词或未来重试。</p>' +
+    (S.lightPlan() && (peak > S.dailyReviewLimit() || overdue > S.dailyReviewLimit()) ?
+      '<p class="tiny">到期量超过一天的预算。先少加新词，分几天处理。若持续积压，可缩小学习范围。</p>' : '') +
+    '</div>' +
+
+    '<div class="card"><h2>重复之后，还想得起来吗？</h2>' +
+    (!S.state.reviewRows ? '<p class="tiny">暂无可用的明细记录。</p>' :
+      '<p class="muted">最近 ' + S.state.reviewRows.length + ' 条正式记录中，同一张卡当天多答了 ' + repeats.repeated + ' 次。</p>' +
+      (repeats.later ? '<p>有 ' + repeats.later + ' 组重练能看到后续记录，其中 ' + repeats.hard +
+        ' 组在下次跨日首次作答时仍为「忘了」或「吃力」。</p>' : '<p>还缺少可对照的跨日记录。</p>') +
+      (difficult.length ? '<p class="muted">换个情境，试着用这些词接一句话：' + difficult.map(esc).join('、') + '。</p>' : '') +
+      '<p class="tiny">每张卡每天的重复算一组。评级可能含练习计入，不能单凭这组记录判断重练效果。</p>') +
     '</div>' +
 
     '<div class="card">' +
@@ -3230,8 +3358,8 @@ export function renderStats() {
         '<div class="card-head"><h2>薄弱词</h2><span class="hint">共 ' + weak.length + ' 张</span></div>' +
         '<p class="muted" style="margin:0 0 10px;">选样规则：<b>忘记次数 ≥ 2 次</b>的卡片，' +
         '按忘记次数从多到少排。这里列的是全部符合的卡（最多显示 12 个）。</p>' +
-        '<p class="tiny" style="margin:0 0 10px;">点下面的专练会抽 <b>最多 20 张</b>：优先用上面这些薄弱卡' +
-        (weak.length < 20 ? '，不够 20 张时用今天到期的复习卡补足' : '') +
+        '<p class="tiny" style="margin:0 0 10px;">点下面的专练会抽 <b>最多 ' + (S.lightPlan() ? 10 : 20) + ' 张</b>：优先用上面这些薄弱卡' +
+        (weak.length < (S.lightPlan() ? 10 : 20) ? '，不足时用今天到期的复习卡补足' : '') +
         '，所以两个数字不一样是正常的。原因不止"卡片太难"：也可能是题意有歧义或判分口径 —— ' +
         '建议同时看看「判分维度」里那两项。</p>' +
         '<div class="chips">' + terms.map((t) => '<span class="chip">' + esc(t) + '</span>').join('') +
@@ -3542,6 +3670,9 @@ export function renderMe() {
 
     '<div class="card">' +
     '<div class="card-head"><h2>学习节奏</h2></div>' +
+    '<div class="field"><label for="st-pace">每日学习计划</label><select class="input" id="st-pace">' +
+    timeOptions(planMinutes(s.light_minutes), true) + '</select>' +
+    '<p class="tiny">轻量计划含口语时间，优先复习，每轮最多 10 张，完成一轮即可达标。新词、抽测和加练可选。下方原有上限仍有效，取较小值。</p></div>' +
     '<div class="field"><label for="st-new">每日新学词数（个）</label>' +
     '<input class="input" type="number" min="0" max="200" id="st-new" value="' + esc(s.daily_new) + '"></div>' +
     '<div class="field"><label for="st-max">每日正式作答上限（次，含新学、重试和练习计入）</label>' +
@@ -3590,7 +3721,7 @@ export function renderMe() {
     '<div class="field"><label for="st-interleave">交错比例（每 N 张复习卡插 1 张新词）</label>' +
     '<input class="input" type="number" min="1" max="20" id="st-interleave" value="' + esc(Number(s.queue_interleave) || 4) + '"></div>' +
     '<button class="btn primary block" id="st-save">保存设置</button>' +
-    '<button class="btn soft block" id="st-recommend" style="margin-top:8px;">用推荐设置（一键还原）</button>' +
+    '<button class="btn soft block" id="st-recommend" style="margin-top:8px;">还原原计划及推荐设置</button>' +
     '<p class="tiny" style="margin:8px 0 0;">推荐值：' +
     RECOMMENDED_SETTINGS.daily_new + ' 新词 / ' + RECOMMENDED_SETTINGS.daily_max_review + ' 次正式作答上限 / 留存 ' +
     Math.round(RECOMMENDED_SETTINGS.target_retention * 100) + '% / 巩固 ' + RECOMMENDED_SETTINGS.learn_step_minutes +
@@ -3917,6 +4048,7 @@ export function bindMe(onChanged, go, onSignOut) {
   if (stepDays) stepDays.onfocus = () => stepDays.select()
 
   $('#st-save').onclick = async () => {
+    S.state.settings.light_minutes = planMinutes($('#st-pace').value)
     S.state.settings.daily_new = Math.max(0, Number($('#st-new').value) || 0)
     S.state.settings.daily_max_review = Math.max(0, Number($('#st-max').value) || 0)
     S.state.settings.target_retention = Number($('#st-ret').value) / 100
@@ -3933,6 +4065,7 @@ export function bindMe(onChanged, go, onSignOut) {
     S.saveLocal()
     try {
       await S.pushSettings()
+      if (S.lightPlan() && !S.isTestSession()) S.markGoalIfMet()
       ok('已保存并同步')
     } catch (e) {
       fail('已保存在本地，云端同步稍后重试')

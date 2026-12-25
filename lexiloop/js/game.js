@@ -1,23 +1,23 @@
-import { clozeForExample } from './content-quality.js?v=141'
+import { clozeForExample } from './content-quality.js?v=142'
 /** game.js — 趣味玩法：限时配对 / 打字听写 / 情景闯关 / AI 情景对话 / 连胜
  *
  * 设计约束：游戏是"主动回忆的另一张皮"，不是替代 FSRS。
  * 因此游戏本身不计分；结束时给一个**可选**的"把这次表现记进复习计划"，
  * 由用户自己决定是否写入调度（避免游戏手感污染记忆曲线）。
  */
-import * as S from './store.js?v=141'
-import * as CLOUD from './cloud.js?v=141'
-import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=141'
+import * as S from './store.js?v=142'
+import * as CLOUD from './cloud.js?v=142'
+import { $, $$, esc, icon, toast, fail, ok, speak, openModal, closeModal, confirmDialog } from './ui.js?v=142'
 import {
   normalizeAns, judgeTyped, buildChoices, whyNote, whyBlockHTML, verdictHTML,
   reviewSemantics, looksLikeEnglishPhrase, cachedVerdict, cachedReview,
   dataStateCard,
   HIT, ALT, WRONG, UNSURE,
-} from './views.js?v=141'
-import * as LABS from './labs.js?v=141'
-import * as FOCUS from './focus.js?v=141'
-import * as TRANSFER from './transfer.js?v=141'
-import * as ORAL from './oral-practice.js?v=141'
+} from './views.js?v=142'
+import * as LABS from './labs.js?v=142'
+import * as FOCUS from './focus.js?v=142'
+import * as TRANSFER from './transfer.js?v=142'
+import * as ORAL from './oral-practice.js?v=142'
 
 const G = { mode: null, match: null, dict: null, quiz: null, chat: null, timer: null, story: null, size: 0 }
 
@@ -35,6 +35,12 @@ export function exitMode() {
   G.quiz = null
   G.chat = null
   G.story = null
+}
+
+export function startQuickCall() {
+  exitMode()
+  ORAL.startOralPractice(true)
+  G.mode = 'oral'
 }
 
 /** 当前子模式是不是"空的"（没数据可玩） */
@@ -1693,7 +1699,12 @@ export function bindGames(cb, go) {
   })
   const oral = $('#g-oral')
   if (oral) oral.onclick = () => { ORAL.startOralPractice(); G.mode = 'oral'; cb(); $('#oral-title')?.focus() }
-  if (G.mode === 'oral') ORAL.bindOralPractice(cb, () => { exitMode(); cb(); $('#g-oral')?.focus() })
+  if (G.mode === 'oral') ORAL.bindOralPractice(cb, (quick) => {
+    exitMode()
+    if (quick) return go('today')
+    cb()
+    $('#g-oral')?.focus()
+  })
   const transfer = $('#g-transfer')
   if (transfer) transfer.onclick = () => { TRANSFER.startTransfer(); G.mode = 'transfer'; cb() }
   if (G.mode === 'transfer') TRANSFER.bindTransfer(cb, () => { G.mode = null; cb() })

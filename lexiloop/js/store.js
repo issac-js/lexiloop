@@ -5,12 +5,13 @@
  * 再异步推到云端；换设备登录时从云端整体拉回。单用户跨设备不会并发改同一张卡，
  * 因此采用「以云端为权威 + 本地乐观更新」的简单模型。
  */
-import { db, getSession } from './cloud.js?v=141'
-import { LS_KEYS, DEFAULT_SETTINGS } from './config.js?v=141'
-import { learningWord, assessContent, repairDraft } from './content-quality.js?v=141'
-import * as FSRS from './fsrs.js?v=141'
+import { db, getSession } from './cloud.js?v=142'
+import { LS_KEYS, DEFAULT_SETTINGS } from './config.js?v=142'
+import { learningWord, assessContent, repairDraft } from './content-quality.js?v=142'
+import * as FSRS from './fsrs.js?v=142'
 /* 目标完成度的纯算术单独成模块，方便离线单测（工具页与今日页共用同一口径）。 */
-export { goalCompletion } from './goal-metrics.js?v=141'
+import { planMinutes, timeBudget, freshBudget } from './goal-metrics.js?v=142'
+export { goalCompletion } from './goal-metrics.js?v=142'
 
 export const state = {
   booted: false,
@@ -197,7 +198,9 @@ export async function syncPull() {
        （新设备/清过缓存时是空对象）原样推回去、整行覆盖 —— 达标历史就是这样被清掉过的
        （2026-10-14 实测定位，settings 的 upsert 是整列替换，不是字段合并）。 */
     const setRes = await db().from('settings').select('*').maybeSingle()
-    if (!setRes.error && setRes.data) {
+    // 设置读取失败时不能用默认值反向覆盖云端。
+    if (setRes.error) throw setRes.error
+    if (setRes.data) {
       state.settings = Object.assign({}, DEFAULT_SETTINGS, setRes.data.extra || {}, {
         daily_new: setRes.data.daily_new,
         daily_max_review: setRes.data.daily_max_review,
@@ -211,8 +214,6 @@ export async function syncPull() {
       } catch (e) { /* 表暂时不可用：保留本地标记，绝不反向清空 */ }
     }
 
-    ensureDayPlan()   // 当天第一次同步时锁定"今日目标"，用于达标判定
-
     const wordIds = Array.from(new Set(state.cards.map((c) => c.word_id))).filter(Boolean)
     const words = []
     for (let i = 0; i < wordIds.length; i += 100) {
@@ -224,6 +225,7 @@ export async function syncPull() {
     state.words = words
 
     reindex()
+    ensureDayPlan()   // 词条就绪后再按实际学习范围锁定目标
     await pullStats()
     pushGoalDays().catch(() => {})   // 本地有、服务端还没有的达标标记补推（追加式、幂等）
     state.syncAt = Date.now()
@@ -285,6 +287,8 @@ export function loadState() {
  *  不重置的后果很具体：hydrated 还留着 true，新账号登录后会先拿上一个账号
  *  的缓存去渲染，而 dataPending() 又说"已就绪" —— 用户会短暂看到别人的数据。 */
 export function resetLoad() {
+  state.reviewRows = null
+  state.reviewRowsLoading = false
   state.load.phase = 'idle'
   state.load.error = ''
   state.load.at = 0
@@ -348,6 +352,7 @@ export async function pushSettings() {
       // 都会把服务端那份历史顶掉（实测已发生过）。改为 goal_days 独立表的追加式
       // 写入，见 pushGoalDays()；读侧走 fetchGoalDays() 并集合并。
       day_plan: state.settings.day_plan || null,
+      light_minutes: planMinutes(state.settings.light_minutes),
       deck_filter: state.settings.deck_filter || '',
       stories: Array.isArray(state.settings.stories) ? state.settings.stories.slice(0, 20) : [],
       learn_step_minutes: Number(state.settings.learn_step_minutes) || 10,
@@ -440,6 +445,7 @@ export async function recordReview(log, card, opts) {
     p_event_id: o.eventId || newEventId(),
   })
   if (res.error) throw res.error
+  if (!o.isTest) state.reviewRows = null
   return res.data || null
 }
 
@@ -626,10 +632,11 @@ export async function restoreBackup(obj) {
     if (!cur.data) {
       const s = obj.settings
       const res = await db().from('settings').upsert({
-        daily_new: Number(s.daily_new) || 20,
-        daily_max_review: Number(s.daily_max_review) || 200,
+        daily_new: s.daily_new === 0 ? 0 : Number(s.daily_new) || 20,
+        daily_max_review: s.daily_max_review === 0 ? 0 : Number(s.daily_max_review) || 200,
         target_retention: Number(s.target_retention) || 0.9,
         extra: Object.assign({}, s.extra || {}, {
+          light_minutes: planMinutes(s.light_minutes),
           learn_step_minutes: Number(s.learn_step_minutes) || 10,
           learn_step_days: Number(s.learn_step_days) || 1,
           queue_interleave: Number(s.queue_interleave) || 4,
@@ -700,12 +707,15 @@ export async function restoreBackup(obj) {
 export async function pullMetrics(limit, force) {
   if (state.reviewRows && !force) return state.reviewRows
   if (state.reviewRowsLoading) return null
+  const owner = state.user?.id
   state.reviewRowsLoading = true
   try {
-    state.reviewRows = await fetchReviewRows(limit || 1000)
+    const rows = await fetchReviewRows(limit || 1000)
+    if (state.user?.id !== owner) return null
+    state.reviewRows = rows
     state.reviewRowsAt = Date.now()
   } finally {
-    state.reviewRowsLoading = false
+    if (state.user?.id === owner) state.reviewRowsLoading = false
   }
   return state.reviewRows
 }
@@ -1203,6 +1213,17 @@ export function goalProgress() {
   const doneCards = dailyReviewedCards()    // 今日复习过的不同卡片数：目标语义
   const dueNow = dueCards().length          // 此刻仍到期、能马上做的卡片数
   const doneNew = Number(st.new_words) || 0
+  const light = lightPlan()
+  if (light) {
+    // 一轮即达标。只在有真实作答后才记账，清空、重新登录、空计划均不送达标。
+    const goal = Math.min(10, light.limit)
+    const finished = doneReview > 0 && goal > 0 &&
+      (doneReview >= goal || (!dueNow && (!newIntroducedToday() || !buildQueue().length)))
+    const recorded = !!goalDays()[today]
+    return { plan: basePlan, doneReview, doneCards, dueNow, dueToday: doneCards + dueNow,
+      doneNew, reviewMet: finished, newMet: true, needTest: false, testMet: true,
+      recorded, currentMet: finished, met: recorded || finished, today, goal, light }
+  }
   const plan = Object.assign({}, basePlan, {
     due: Math.min(basePlan.due, dailyReviewLimit()),
     newGoal: newWordsPaused() ? doneNew : Math.min(basePlan.newGoal, doneNew + dailyReviewAllowance()),
@@ -1263,8 +1284,19 @@ export function statsFor(dateKey) {
   return row || { reviewed_on: dateKey, total: 0, correct: 0, new_words: 0, minutes: 0 }
 }
 
+// 评分后到云端统计回流前也要遵守新词上限，断网和重新进入不重置。
+const localNew = new Map()
 export function newIntroducedToday(now = Date.now()) {
-  return Number(statsFor(todayKey(new Date(now))).new_words) || 0
+  const key = usageKey(now) + '.fresh'
+  let saved = 0
+  try { saved = Number(localStorage.getItem(key)) || 0 } catch (_) {}
+  return Math.max(Number(statsFor(todayKey(new Date(now))).new_words) || 0, localNew.get(key) || 0, saved)
+}
+function countFresh(now) {
+  const key = usageKey(now) + '.fresh'
+  const total = newIntroducedToday(now) + 1
+  localNew.set(key, total)
+  try { localStorage.setItem(key, String(total)) } catch (_) {}
 }
 
 /** 正式作答按次累计，含新学、重试、练习计入；审计/测试作答不占额度。
@@ -1276,9 +1308,24 @@ function usageKey(now) {
   return 'lexiloop.review-usage.v1.' + encodeURIComponent(owner) + '.' + todayKey(new Date(now))
 }
 
-export function dailyReviewLimit() {
+function configuredLimit() {
   const value = Number(state.settings.daily_max_review)
   return Number.isFinite(value) && value >= 0 ? Math.floor(value) : DEFAULT_SETTINGS.daily_max_review
+}
+
+export function lightPlan(now = Date.now()) {
+  const minutes = planMinutes(state.settings.light_minutes)
+  return minutes ? timeBudget(minutes, configuredLimit(), state.daily, todayKey(new Date(now))) : null
+}
+
+// 首轮中途返回时，只补到本轮目标，达标后的加练按十张一轮。
+export function roundSize() {
+  const done = dailyReviewed()
+  return Math.min(dailyReviewAllowance(), done < 10 ? 10 - done : 10)
+}
+
+export function dailyReviewLimit(now = Date.now()) {
+  return lightPlan(now)?.limit ?? configuredLimit()
 }
 
 export function dailyReviewed(now = Date.now()) {
@@ -1302,7 +1349,7 @@ export function dailyReviewedCards(now = Date.now()) {
 }
 
 export function dailyReviewAllowance(now = Date.now()) {
-  return Math.max(0, dailyReviewLimit() - dailyReviewed(now))
+  return Math.max(0, dailyReviewLimit(now) - dailyReviewed(now))
 }
 
 function countReview(now) {
@@ -1344,6 +1391,9 @@ export function isRestDay(now) {
  *  界面却提示「还有 8 个单词待学习」。同一规则两套算法，UI 与行为必然对不上。 */
 export function newAllowance(now) {
   if (isRestDay(now) || newWordsPaused(now)) return 0
+  const light = lightPlan(now)
+  if (light) return freshBudget(light, dailyReviewAllowance(now), dueCards(now).length,
+    newIntroducedToday(now), Math.max(0, Math.floor(state.settings.daily_new) || 0))
   return Math.min(dailyReviewAllowance(now), Math.max(0, (Number(state.settings.daily_new) || 0) - newIntroducedToday(now)))
 }
 
@@ -1534,7 +1584,8 @@ export function buildQueue(now) {
   const t = now || Date.now()
   const quota = dailyReviewAllowance(t)
   if (!quota) return []
-  const review = dueCards(t).slice(0, quota)
+  const light = lightPlan(t)
+  const due = dueCards(t)
   // 休息日（默认周日）：只复习，不引新词 —— 留一天做整合与抽测。
   // 额度统一由 newAllowance() 给出（它内部已判休息日），此处不要再单独判断，
   // 否则又会出现"队列不出新词、界面却提示待学习"的错位。
@@ -1553,6 +1604,14 @@ export function buildQueue(now) {
     if (p.domain) return 1
     const v = p.priority
     return v === 'core' ? 2 : v === 'common' ? 3 : 4
+  }
+  // 优先偿还较早的积压。同日到期才比较工作用途，避免冷门卡长期饥饿。
+  if (light) due.sort((a, b) => todayKey(new Date(a.due)).localeCompare(todayKey(new Date(b.due))) ||
+    prio(a) - prio(b) || a.due - b.due)
+  const review = due.slice(0, quota)
+  // 首轮有到期卡时先专心复习。清空短队列也能收工，新词留给自选加练。
+  if (light && review.length && dailyReviewed(t) < 10 && !newIntroducedToday(t)) {
+    return separateSameWord(review)
   }
   const freshAll = newCards().slice().sort((a, b) =>
     (prio(a) - prio(b)) ||
@@ -1588,7 +1647,9 @@ export function buildQueue(now) {
   // 先把所有词的"第一张"排完，再排同词的其它卡型：
   // 否则 recognition 与 cloze 会紧挨着出现，等于当场重复，考的是短期回声而非记忆。
   // leftover 排最后：它们是补课，不是今天的配额。
+  // 轻量计划下，同词的额外题型只能用剩余空间，不挤掉到期卡。
   const newPick = firstCards.concat(extraCards).concat(leftover)
+    .slice(0, light ? Math.max(0, quota - review.length) : quota)
 
   if (!newPick.length) return separateSameWord(review).slice(0, quota)
   if (!review.length) return separateSameWord(newPick).slice(0, quota)
@@ -1645,6 +1706,7 @@ export function applyGrade(card, grade, opts) {
     return result
   }
 
+  if (card.status === 'new' && !startedWordIds().has(card.word_id)) countFresh(now)
   Object.assign(card, result.card)
   countReview(now)
   saveLocal()
@@ -1688,6 +1750,8 @@ export async function creditGrades(list, opts) {
     if (!isTest && !dailyReviewAllowance()) break
     const card = state.cards.find((c) => c.word_id === it.id && !c.suspended)
     if (!card || isBlockedWord(wordOf(card))) continue
+    if (!isTest && lightPlan() && card.status === 'new' &&
+        !startedWordIds().has(card.word_id) && !newAllowance()) continue
     seen.add(it.id)
     asked++
     const grade = typeof it.grade === 'number' ? it.grade
