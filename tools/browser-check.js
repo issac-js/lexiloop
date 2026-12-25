@@ -57,6 +57,82 @@ async function main() {
           if (measure.coarse) for (const label of measure.labels) assert.ok(label.height >= 44, 'small touch target: ' + JSON.stringify(label));
           return measure;
         };
+        await check('light plan persists, one spoken reply returns home without grading, original plan remains available', async () => {
+          await open('light');
+          const before = await page.evaluate(() => window.__QA.snapshot());
+          await page.locator('#pace-time').selectOption('10');
+          await page.locator('#pace-save').click();
+          await page.locator('#pace-heading').waitFor();
+          assert.equal(await page.evaluate(() => window.__QA.snapshot().settings.extra.light_minutes), 10);
+          await open('light');
+          await page.locator('#pace-heading').waitFor();
+          await layout();
+          await page.locator('#quick-call').click();
+          assert.equal(await page.locator('#oral-reference').count(), 0);
+          await page.locator('#oral-transcript').click();
+          const cue = await page.locator('#oral-cue').innerText();
+          await page.locator('#oral-guide').click();
+          await page.locator('[data-oral-outcome=reference]').click();
+          await page.locator('#oral-exit').click();
+          assert.match(await page.locator('#main').innerText(), /独立回应 0 题/);
+          await page.evaluate(() => window.__QA.advance(86400000));
+          await page.locator('#quick-call').click();
+          await page.locator('#oral-transcript').click();
+          assert.notEqual(await page.locator('#oral-cue').innerText(), cue);
+          await page.locator('#oral-answered').click();
+          await page.locator('[data-oral-outcome=alternate]').click();
+          await page.locator('#oral-exit').click();
+          assert.match(await page.locator('#main').innerText(), /独立回应 1 题/);
+          await page.getByText('调整时间或切回原计划').click();
+          await page.locator('#pace-time').selectOption('0');
+          await page.locator('#pace-save').click();
+          await page.getByText('开启轻量计划', { exact:true }).waitFor();
+          const after = await page.evaluate(() => window.__QA.snapshot());
+          assert.equal(after.settings.extra.light_minutes, 0);
+          assert.equal(after.settings.daily_max_review, before.settings.daily_max_review);
+          for (const key of ['cards', 'reviews', 'goals']) assert.deepEqual(after[key], before[key]);
+          await tab('me');
+          await page.locator('#st-stepdays').fill('3');
+          await page.locator('#me-pace #pace-time').selectOption('15');
+          await page.locator('#me-pace #pace-save').click();
+          await page.getByText('轻量 · 15 分钟', { exact:true }).waitFor();
+          assert.equal(await page.locator('#st-stepdays').inputValue(), '3');
+          assert.equal(await page.evaluate(() => window.__QA.snapshot().settings.extra.learn_step_days), 1);
+          await page.locator('#st-save').click();
+          await page.waitForFunction(() => window.__QA.snapshot().settings.extra.learn_step_days === 3);
+          assert.equal(await page.evaluate(() => window.__QA.snapshot().settings.extra.light_minutes), 15);
+        });
+        if (variant.full) await check('ten hard answers finish a light round without inserting extra cards', async () => {
+          // Exercise stale cache deterministically instead of racing the debounced save.
+          await page.evaluate(() => {
+            const stale = window.__QA.snapshot();
+            localStorage.setItem('lexiloop.state.v2', JSON.stringify({
+              ownerId: 'browser-fixture-light-busy', cards:stale.cards, words:stale.words,
+              settings:{...stale.settings.extra, daily_new:5, day_plan:{date:'2000-01-01'}},
+            }));
+          });
+          await open('light-busy');
+          const initial = await page.evaluate(() => window.__QA.snapshot().settings);
+          assert.equal(initial.daily_new, 8);
+          assert.equal(initial.extra.learn_step_days, 1);
+          assert.equal(initial.extra.light_minutes, 0);
+          await page.locator('#pace-save').click();
+          await page.locator('#pace-heading').waitFor();
+          await page.locator('#start-study').click();
+          for (let i = 0; i < 10; i++) {
+            await page.locator('#ans-reveal,#reveal').first().click();
+            await page.locator('[data-g="1"]').click();
+            await pause(410);
+          }
+          const text = await page.locator('#main').innerText();
+          assert.match(text, /今天已达标/);
+          assert.match(text, /建议先歇一歇/);
+          assert.equal(await page.locator('#study-weak').count(), 0);
+          await page.locator('#study-done-back').click();
+          assert.match(await page.locator('#pace-heading').innerText(), /可以收工/);
+          assert.match(await page.locator('#main').innerText(), /当前到期 64 张/);
+          await layout();
+        });
         await check('oral call practice hides the answer, remembers self-assessment, and changes the next-day cue', async () => {
           await open('oral-practice'); await tab('games');
           const before = await page.evaluate(() => window.__QA.snapshot());

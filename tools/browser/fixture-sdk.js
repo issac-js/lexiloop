@@ -15,7 +15,7 @@
   let data;
   function fresh(name) {
     const cards = [], words = [];
-    const count = name === 'large' ? 1205 : name === 'learning' ? 1 : name === 'goal-recorded' ? 106 : 12;
+    const count = name === 'large' ? 1205 : name === 'light-busy' ? 74 : name === 'learning' ? 1 : name === 'goal-recorded' ? 106 : 12;
     for (let i = 1; i <= count; i++) {
       const term = name === 'coaching' && i === 1 ? 'warrant' : i === 1 ? 'make arrangements for a follow-up appointment' : 'follow up ' + i;
       words.push({ id: i, normalized: term, lemma: term, updated_at: '2026-10-01T00:00:00.000Z', verification_status: 'verified', payload: {
@@ -47,7 +47,7 @@
         words[0].normalized = words[0].lemma = 'campus operations';
         words[0].payload = {senses:[{pos:'noun',def_zh:'校园运营'}],collocations:[{pattern:'campus operations team',zh:'校园运营团队',examples:[{en:'The campus operations team coordinates maintenance and events across all buildings.',zh:'校园运营团队协调所有建筑的维护和活动。'}]}]};
       }
-      const isNew = name === 'learning' || (!['large', 'goal-recorded'].includes(name) && i > 6);
+      const isNew = name === 'learning' || (!['large', 'goal-recorded', 'light-busy'].includes(name) && i > 6);
       cards.push({ id: i, word_id: i, card_type: ['coaching','noun-number','campus-number','feat-reference'].includes(name) && i === 1 ? 'cloze' : name === 'semantic' && i === 1 ? 'production' : 'recognition', deck: '默认词单', status: isNew ? 'new' : 'review',
         due: new Date(Date.now() - (name === 'overdue' && i === 1 ? 2 * 86400000 : 60000)).toISOString(),
         stability: isNew ? 0 : 5, difficulty: 5, reps: isNew ? 0 : 5, lapses: 0, last_review_at: new Date(Date.now() - 3 * 86400000).toISOString() });

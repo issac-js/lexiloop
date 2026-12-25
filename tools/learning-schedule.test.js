@@ -489,3 +489,171 @@ test('specific coaching escapes model text, starts collapsed and keeps correctio
   assert.match(distinction,/语法成立/);assert.doesNotMatch(distinction,/verdict bad|英语没问题/);
   assert.equal(requests.length,0);
 }));
+
+test('light plan limits actual answers, stops after one round, preserves all other due dates and recorded days', () => withApp(({ S, V, card, seed }) => {
+  const now = Date.now();
+  seed([...Array.from({length:100}, (_, i) => card(i+1, 'review', now - 2*DAY)), card(101,'new')]);
+  S.state.settings.light_minutes = 25;
+  S.state.settings.goal_include_test = true;
+  S.state.words[55].payload.domain = 'handoff';
+  const untouched = JSON.stringify(S.state.cards);
+  assert.equal(S.newAllowance(), 0);
+  assert.equal(S.buildQueue().length, 50);
+  assert.equal(S.buildQueue()[0].word_id, 56);
+  V.resetSession();
+  assert.equal(V.sessionQueueIds().length, 10);
+  assert.equal(JSON.stringify(S.state.cards), untouched);
+  const picks = S.buildQueue().slice(0, 10);
+  for (const c of picks.slice(0, 8)) S.applyGrade(c, 3);
+  V.resetSession();
+  assert.equal(V.sessionQueueIds().length, 2);
+  assert.equal(S.goalProgress().met, false);
+  for (const c of picks.slice(8)) S.applyGrade(c, 1);
+  assert.equal(S.goalProgress().recorded, true);
+  assert.equal(S.dueCards().length, 90);
+  assert.equal(S.dailyReviewAllowance(), 40);
+  assert.match(V.renderToday(), /可以收工/);
+  assert.equal(S.state.cards[99].due, now - 2*DAY);
+  S.state.settings.light_minutes = 0;
+  assert.equal(S.dailyReviewLimit(), 300);
+  assert.equal(S.goalProgress().currentMet, false);
+  assert.equal(S.goalProgress().recorded, true);
+}));
+
+test('light plan counts retries once per answer, skips audit, and enforces small and zero limits', () => withApp(async ({ S, card, seed }) => {
+  seed([card(1),card(2),card(3)]);
+  Object.assign(S.state.settings, {light_minutes:15, daily_max_review:0});
+  assert.equal(S.goalProgress().met, false);
+  assert.deepEqual(S.buildQueue(), []);
+  S.state.settings.daily_max_review = 2;
+  S.applyGrade(S.state.cards[0], 3, {isTest:true});
+  assert.equal(S.dailyReviewed(), 0);
+  S.applyGrade(S.state.cards[0], 1);
+  S.applyGrade(S.state.cards[0], 3);
+  assert.equal(S.dailyReviewedCards(), 1);
+  assert.equal(S.goalProgress().doneReview, 2);
+  assert.equal(S.goalProgress().met, true);
+  assert.equal(await S.creditGrades([{id:2,ok:true}]), 0);
+  assert.equal(S.dailyReviewAllowance(Date.now()+DAY), 2);
+}));
+
+test('new words respect the personal ceiling through refresh, credit and account changes', () => withApp(async ({ S, card, seed, load }) => {
+  seed(Array.from({length:9}, (_, i) => card(i+1,'new')));
+  Object.assign(S.state.settings, {light_minutes:25, daily_new:3});
+  assert.equal(S.newAllowance(), 3);
+  assert.equal(await S.creditGrades(S.state.cards.map(c => ({id:c.id,ok:true}))), 3);
+  assert.equal(S.newAllowance(), 0);
+  const reloaded = await load('store.js', '?reload=light-fresh');
+  reloaded.state.user = S.state.user;
+  assert.equal(reloaded.newIntroducedToday(), 3);
+  reloaded.state.user = {id:'other-account'};
+  assert.equal(reloaded.newIntroducedToday(), 0);
+  assert.equal(S.newIntroducedToday(Date.now()+DAY), 0);
+}));
+
+test('a short light round can finish with one real answer, never from an empty library', () => withApp(({ S, card, seed }) => {
+  Object.assign(S.state.settings, {light_minutes:10, daily_max_review:1});
+  seed([]);
+  assert.equal(S.goalProgress().met, false);
+  seed([card(1,'new')]);
+  S.state.settings.rest_weekday = new Date().getDay();
+  assert.equal(S.newAllowance(), 0);
+  S.state.settings.rest_weekday = '';
+  assert.equal(S.buildQueue().length, 1);
+  S.applyGrade(S.state.cards[0], 3);
+  assert.equal(S.goalProgress().met, true);
+}));
+
+test('budget excludes today, adapts only with enough prior evidence and does not inflate fast days', () => withApp(async ({ load }) => {
+  const { timeBudget, freshBudget, planMinutes } = await load('goal-metrics.js');
+  assert.equal(planMinutes('300'), 0);
+  const daily = [1,2,3,4].map(i => ({reviewed_on:'2026-01-0'+i, total:10, correct:i===4?10:7, minutes:i===4?1:8}));
+  const p = timeBudget(25,300,daily,'2026-01-04');
+  assert.deepEqual([p.limit,p.oral,p.seconds,p.samples,p.accuracy,p.easeOff], [25,5,48,3,70,true]);
+  assert.equal(freshBudget(p,25,0,0,8), 2);
+  assert.equal(freshBudget(p,25,23,0,8), 0);
+  assert.equal(timeBudget(10,300,daily,'2026-01-02').limit,20);
+  assert.equal(timeBudget(25,300,daily.map(d => ({...d,minutes:1})),'2026-01-04').limit,50);
+}));
+
+test('forecast separates overdue and 14 local dates, ignoring unseen or suspended cards', () => withApp(async ({ load }) => {
+  const { dueForecast } = await load('goal-metrics.js');
+  const day = (d,h=0) => +new Date(2026, 2, 7+d, h);
+  const rows = [-1,0,1,6,7,13,14].map(d => ({due:day(d)}));
+  rows.push({status:'new',due:day(0)},{suspended:true,due:day(0)},{due:day(0,23)});
+  assert.deepEqual(dueForecast(rows, day(0,12)), {overdue:1, days:[2,1,0,0,0,0,1,1,0,0,0,0,0,1]});
+}));
+
+test('repeat signal compares only the same card’s first later-day grade and ignores test sessions', () => withApp(async ({ load,S }) => {
+  const { repeatSignals } = await load('goal-metrics.js');
+  const row = (d,h,grade) => ({created_at:new Date(2026,3,d,h),card_id:2,grade});
+  const rows = [row(4,10,3), row(1,10,1), row(1,11,3), row(4,9,2), {...row(3,9,4),is_test:true}];
+  assert.deepEqual(repeatSignals(rows,S.todayKey), {repeated:2,later:1,hard:1,ids:[2]});
+}));
+
+test('a short due-only round never requires adding words to earn the day', () => withApp(({ S, card, seed }) => {
+  Object.assign(S.state.settings, {light_minutes:25, pause_new_when_overdue:false});
+  seed([card(1),card(2,'new'),card(3,'new')]);
+  assert.deepEqual(S.buildQueue().map(c=>c.id),[1]);
+  S.applyGrade(S.state.cards[0],3);
+  assert.equal(S.goalProgress().recorded, true);
+  assert.equal(S.newIntroducedToday(),0);
+  assert.equal(S.buildQueue().length,2);
+}));
+
+test('cold-start plan rendering cannot push a stale cached plan, including after a day change', () => withApp(({ S, database }) => {
+  let writes = 0;
+  database.from = () => ({upsert: async () => { writes++; return {error:null}; }});
+  Object.assign(S.state.settings,{light_minutes:25,day_plan:{date:'2000-01-01'}});
+  S.state.load.phase = 'idle';
+  S.goalProgress();
+  assert.equal(writes,0);
+  assert.equal(S.state.settings.day_plan.date,'2000-01-01');
+  S.state.load.phase = 'ready';
+  S.state.syncing = true;
+  S.goalProgress();
+  assert.equal(writes,0);
+  S.ensureDayPlan(true);
+  assert.equal(writes,1);
+  assert.equal(S.state.settings.day_plan.date,S.todayKey());
+}));
+
+test('cache is only reused after confirming owner, and signing out cancels pending local writes', () => withApp(async ({ S, C, storage }) => {
+  const ownerId = S.state.user.id;
+  const cache = {ownerId, cards:[{id:1,word_id:1}], settings:{light_minutes:15}};
+  const put = (data) => storage.set(C.LS_KEYS.state, JSON.stringify(data));
+  put({...cache,ownerId:'other'});
+  assert.equal(S.loadLocal(),false);
+  put({...cache,ownerId:undefined});
+  assert.equal(S.loadLocal(),false);
+  put({...cache,ownerId:undefined,cards:[{id:1,word_id:1,owner_id:ownerId}]});
+  assert.equal(S.loadLocal(),true);
+  put(cache);
+  assert.equal(S.loadLocal(),true);
+  assert.equal(S.dailyReviewLimit(),30);
+  S.saveLocal();
+  S.resetLoad();
+  S.clearLocal();
+  await new Promise(resolve=>setTimeout(resolve,280));
+  assert.equal(storage.has(C.LS_KEYS.state),false);
+  assert.equal(S.lightPlan(),null);
+}));
+
+test('late card and statistics responses do not populate the next signed-in account', () => withApp(async ({S, database}) => {
+  let resolveCards, resolveStats;
+  database.from = () => ({
+    select() { return this; }, order() { return this; },
+    range() { return new Promise(resolve => { resolveCards = resolve; }); },
+  });
+  database.rpc = () => new Promise(resolve => { resolveStats = resolve; });
+  const cards = S.syncPull(), stats = S.pullStats();
+  S.resetLoad();
+  S.state.user = {id:'second-fixture'};
+  resolveCards({data:[{id:1}],error:null});
+  resolveStats({data:[{total:52}],error:null});
+  await Promise.all([cards,stats]);
+  assert.deepEqual(S.state.cards, []);
+  assert.deepEqual(S.state.daily, []);
+  assert.equal(S.state.load.phase,'idle');
+  assert.equal(S.state.syncing,false);
+}));

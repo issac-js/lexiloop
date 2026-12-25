@@ -7,6 +7,15 @@ const trigger = document.createElement('button');
 trigger.id = 'qa-run'; trigger.textContent = '运行兼容性复测';
 trigger.style.cssText = 'position:fixed;top:3px;left:3px;z-index:9999;min-height:44px;background:white;color:black;border:1px solid black;';
 document.body.appendChild(trigger);
+// Observe actual Safari events without replacing the native input or save action.
+const nativeEdit = { edits: 0, saveClicks: 0, valueAtSave: null };
+document.addEventListener('input', e => { if (e.target.id === 'st-stepdays') nativeEdit.edits++; }, true);
+document.addEventListener('click', e => {
+  if (e.target.closest?.('#st-save')) {
+    nativeEdit.saveClicks++;
+    nativeEdit.valueAtSave = document.querySelector('#st-stepdays')?.value;
+  }
+}, true);
 trigger.onclick = async () => {
   trigger.remove();
   const results = [];
@@ -24,7 +33,9 @@ trigger.onclick = async () => {
   };
   await check('native Safari settings edit persisted as one day', () => {
     const actual = window.__QA.snapshot().settings.extra.learn_step_days;
-    assert(actual === 1, 'Native edit did not save: ' + actual);
+    assert(actual === 1, 'Native edit did not save: ' + actual + ' ' + JSON.stringify(nativeEdit));
+    assert(nativeEdit.edits && nativeEdit.saveClicks === 1 && nativeEdit.valueAtSave === '1', JSON.stringify(nativeEdit));
+    return nativeEdit;
   });
   await check('six pages fit Safari viewport and touch targets', async () => {
     const measurements = [];
@@ -38,6 +49,16 @@ trigger.onclick = async () => {
       measurements.push({ tab, width: innerWidth, height: innerHeight, overflow });
     }
     return measurements;
+  });
+  await check('Safari light plan and one optional work call', async () => {
+    await reset('light-busy'); await tap('#pace-save');
+    assert(S.dailyReviewLimit() === 50 && S.newAllowance() === 0, 'Bad initial budget');
+    assert(document.querySelector('#pace-heading')?.textContent.includes('10 张'), 'Round not bounded');
+    await tap('#quick-call');
+    assert(!document.querySelector('#oral-reference'), 'Reference shown early');
+    await tap('#oral-answered'); await tap('[data-oral-outcome=alternate]'); await tap('#oral-exit');
+    assert(document.querySelector('#pace-heading') && !S.dailyReviewed(), 'Oral practice affected review');
+    await reset('normal');
   });
   await check('Safari oral response lets learners speak before opening the reference', async () => {
     await reset('oral-practice'); await tap('[data-tab=games]'); await tap('#g-oral'); await tap('#oral-start');

@@ -12,23 +12,23 @@
  * 因此把它加进离线壳 —— 断网时连云客户端初始化都能起来（数据同步延后）。
  * 同时把跨域豁免从「CDN 一律不碰」收窄为「非同源一律不碰」，语义更准确。
  */
-const CACHE = 'lexiloop-shell-v141'
+const CACHE = 'lexiloop-shell-v142'
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=141',
+  './styles.css?v=142',
   './manifest.webmanifest',
   './icon.svg',
   './vendor/workbuddy-cloud-sdk.js',
-  './js/content-quality.js?v=141',
-  './js/phrase-match.js?v=141',
-  './js/reviewed-language.js?v=141',
-  './js/focus.js?v=141',
-  './js/focus-core.js?v=141',
-  './js/transfer.js?v=141',
-  './js/oral-practice.js?v=141',
-  './js/topic-content.js?v=141',
-  './js/topics.js?v=141',
+  './js/content-quality.js?v=142',
+  './js/phrase-match.js?v=142',
+  './js/reviewed-language.js?v=142',
+  './js/focus.js?v=142',
+  './js/focus-core.js?v=142',
+  './js/transfer.js?v=142',
+  './js/oral-practice.js?v=142',
+  './js/topic-content.js?v=142',
+  './js/topics.js?v=142',
 ]
 
 // 安装时**不**自动 skipWaiting：旧壳还在给当前页面供资源时被新壳顶替，
