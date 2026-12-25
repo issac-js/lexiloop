@@ -88,7 +88,12 @@ export function loadLocal() {
     const raw = localStorage.getItem(LS_KEYS.state)
     if (!raw) return false
     const saved = JSON.parse(raw)
-    if (saved && typeof saved === 'object') {
+    // 旧版没有缓存归属字段，只有全部卡片可证明归属时才复用。
+    const id = state.user?.id
+    if (id == null || !saved || typeof saved !== 'object') return false
+    const owned = saved.ownerId != null ? String(saved.ownerId) === String(id) :
+      Array.isArray(saved.cards) && saved.cards.length && saved.cards.every(c => c.owner_id != null && String(c.owner_id) === String(id))
+    if (owned) {
       state.words = Array.isArray(saved.words) ? saved.words : []
       state.cards = Array.isArray(saved.cards) ? saved.cards : []
       state.settings = Object.assign({}, DEFAULT_SETTINGS, saved.settings || {})
@@ -114,11 +119,15 @@ export function loadLocal() {
 let saveTimer = null
 export function saveLocal() {
   if (saveTimer) clearTimeout(saveTimer)
+  const ownerId = state.user?.id
+  if (ownerId == null) return
   saveTimer = setTimeout(() => {
+    if (state.user?.id !== ownerId) return
     try {
       localStorage.setItem(
         LS_KEYS.state,
         JSON.stringify({
+          ownerId,
           words: state.words,
           cards: state.cards,
           settings: state.settings,
@@ -134,6 +143,7 @@ export function saveLocal() {
 }
 
 export function clearLocal() {
+  clearTimeout(saveTimer)
   try {
     localStorage.removeItem(LS_KEYS.state)
     localStorage.removeItem(LS_KEYS.lastSync)
@@ -158,6 +168,7 @@ function normalizeCardRow(row) {
 
 export async function syncPull() {
   if (!state.user) return
+  const account = state.user
   state.syncing = true
   state.lastError = null
   // 已有本地数据时不把 phase 打成 loading：那样整页会从"有内容"闪成"正在同步…"，
@@ -180,6 +191,7 @@ export async function syncPull() {
         const res = await db().from('cards').select('*')
           .order('id', { ascending: true })
           .range(from, from + PAGE - 1)
+        if (state.user !== account) return
         if (res.error) throw res.error
         const batch = Array.isArray(res.data) ? res.data : []
         allCards.push.apply(allCards, batch)
@@ -188,6 +200,7 @@ export async function syncPull() {
     } else {
       // 极端兜底：客户端不支持 range 时，尽量一次多要（受服务端上限约束）
       const res = await probe.order('id', { ascending: true }).limit(5000)
+      if (state.user !== account) return
       if (res.error) throw res.error
       allCards.push.apply(allCards, Array.isArray(res.data) ? res.data : [])
     }
@@ -198,6 +211,7 @@ export async function syncPull() {
        （新设备/清过缓存时是空对象）原样推回去、整行覆盖 —— 达标历史就是这样被清掉过的
        （2026-10-14 实测定位，settings 的 upsert 是整列替换，不是字段合并）。 */
     const setRes = await db().from('settings').select('*').maybeSingle()
+    if (state.user !== account) return
     // 设置读取失败时不能用默认值反向覆盖云端。
     if (setRes.error) throw setRes.error
     if (setRes.data) {
@@ -210,23 +224,27 @@ export async function syncPull() {
          权威来源是 goal_days 表（追加式，顶不掉）；本地并集保证离线标记不丢。 */
       try {
         const serverDays = await fetchGoalDays()
+        if (state.user !== account) return
         state.settings.goal_days = trimGoalDays(Object.assign({}, serverDays, goalDays()))
       } catch (e) { /* 表暂时不可用：保留本地标记，绝不反向清空 */ }
     }
 
+    if (state.user !== account) return
     const wordIds = Array.from(new Set(state.cards.map((c) => c.word_id))).filter(Boolean)
     const words = []
     for (let i = 0; i < wordIds.length; i += 100) {
       const slice = wordIds.slice(i, i + 100)
       const res = await db().from('words').select('*').in('id', slice)
+      if (state.user !== account) return
       if (res.error) throw res.error
       if (Array.isArray(res.data)) words.push.apply(words, res.data)
     }
     state.words = words
 
     reindex()
-    ensureDayPlan()   // 词条就绪后再按实际学习范围锁定目标
+    ensureDayPlan(true)   // 词条和设置都已取回，再按实际学习范围锁定目标
     await pullStats()
+    if (state.user !== account) return
     pushGoalDays().catch(() => {})   // 本地有、服务端还没有的达标标记补推（追加式、幂等）
     state.syncAt = Date.now()
     state.load.phase = 'ready'
@@ -236,13 +254,16 @@ export async function syncPull() {
     state.load.fromCache = false
     saveLocal()
   } catch (e) {
+    if (state.user !== account) return
     state.lastError = e && e.message ? e.message : String(e)
     state.load.phase = 'error'
     state.load.error = state.lastError
     throw e
   } finally {
-    state.syncing = false
-    notifySync()
+    if (state.user === account) {
+      state.syncing = false
+      notifySync()
+    }
   }
 }
 
@@ -287,6 +308,10 @@ export function loadState() {
  *  不重置的后果很具体：hydrated 还留着 true，新账号登录后会先拿上一个账号
  *  的缓存去渲染，而 dataPending() 又说"已就绪" —— 用户会短暂看到别人的数据。 */
 export function resetLoad() {
+  state.syncing = false
+  state.settings = Object.assign({}, DEFAULT_SETTINGS)
+  state.syncAt = 0
+  state.testSession = false
   state.reviewRows = null
   state.reviewRowsLoading = false
   state.load.phase = 'idle'
@@ -317,7 +342,9 @@ function notifySync() {
 }
 
 export async function pullStats() {
+  const account = state.user
   const res = await db().rpc('study_stats')
+  if (state.user !== account) return
   if (res.error) throw res.error
   state.daily = Array.isArray(res.data) ? res.data : []
   /* 统计到位后补一次达标记账：评分时的检查发生在写库**之前**，永远慢一拍 ——
@@ -1184,7 +1211,7 @@ export async function pushGoalDays() {
   if (res.error) throw res.error
 }
 
-export function ensureDayPlan() {
+export function ensureDayPlan(afterPull = false) {
   const today = todayKey()
   const p = state.settings.day_plan
   if (p && p.date === today) return p
@@ -1199,6 +1226,8 @@ export function ensureDayPlan() {
        2026-10-17 的"新学 7/8 还差 1 永远学不满"就是这两处单位不一致造成的。 */
     newGoal: isRestDay() ? 0 : Math.min(Number(state.settings.daily_new) || 0, newWordCount()),
   }
+  // 冷启动时渲染缓存也会请求今日目标。此时只计算，不把旧设置推回云端。
+  if (!afterPull && (state.load.phase !== 'ready' || state.syncing)) return plan
   state.settings.day_plan = plan
   saveLocal()
   pushSettings().catch(() => {})

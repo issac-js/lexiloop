@@ -229,12 +229,12 @@ function markBooted() {
 async function onLoggedIn(session) {
   GAME.exitMode() // 上一个账号的练习场状态不得流入新会话
   signedIn = true
-  if (S.state.settings.theme) applyTheme(S.state.settings.theme)
   S.state.user = (session && session.user) || (await AUTH.getSession()).user
+  S.loadLocal()
+  if (S.state.settings.theme) applyTheme(S.state.settings.theme)
   // 会话载荷里的用户字段结构不做假设，登录用的邮箱由认证层记下来
   const mail = AUTH.lastEmail()
   if (mail) S.state.accountEmail = mail
-  S.saveLocal()
   current = 'today'
   render()
   try {
@@ -285,7 +285,6 @@ async function boot() {
     console.error('[FSRS] 自检异常', e)
   }
 
-  S.loadLocal()
   V.loadJob()
 
   try {

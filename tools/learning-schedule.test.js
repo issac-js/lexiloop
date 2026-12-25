@@ -600,3 +600,60 @@ test('a short due-only round never requires adding words to earn the day', () =>
   assert.equal(S.newIntroducedToday(),0);
   assert.equal(S.buildQueue().length,2);
 }));
+
+test('cold-start plan rendering cannot push a stale cached plan, including after a day change', () => withApp(({ S, database }) => {
+  let writes = 0;
+  database.from = () => ({upsert: async () => { writes++; return {error:null}; }});
+  Object.assign(S.state.settings,{light_minutes:25,day_plan:{date:'2000-01-01'}});
+  S.state.load.phase = 'idle';
+  S.goalProgress();
+  assert.equal(writes,0);
+  assert.equal(S.state.settings.day_plan.date,'2000-01-01');
+  S.state.load.phase = 'ready';
+  S.state.syncing = true;
+  S.goalProgress();
+  assert.equal(writes,0);
+  S.ensureDayPlan(true);
+  assert.equal(writes,1);
+  assert.equal(S.state.settings.day_plan.date,S.todayKey());
+}));
+
+test('cache is only reused after confirming owner, and signing out cancels pending local writes', () => withApp(async ({ S, C, storage }) => {
+  const ownerId = S.state.user.id;
+  const cache = {ownerId, cards:[{id:1,word_id:1}], settings:{light_minutes:15}};
+  const put = (data) => storage.set(C.LS_KEYS.state, JSON.stringify(data));
+  put({...cache,ownerId:'other'});
+  assert.equal(S.loadLocal(),false);
+  put({...cache,ownerId:undefined});
+  assert.equal(S.loadLocal(),false);
+  put({...cache,ownerId:undefined,cards:[{id:1,word_id:1,owner_id:ownerId}]});
+  assert.equal(S.loadLocal(),true);
+  put(cache);
+  assert.equal(S.loadLocal(),true);
+  assert.equal(S.dailyReviewLimit(),30);
+  S.saveLocal();
+  S.resetLoad();
+  S.clearLocal();
+  await new Promise(resolve=>setTimeout(resolve,280));
+  assert.equal(storage.has(C.LS_KEYS.state),false);
+  assert.equal(S.lightPlan(),null);
+}));
+
+test('late card and statistics responses do not populate the next signed-in account', () => withApp(async ({S, database}) => {
+  let resolveCards, resolveStats;
+  database.from = () => ({
+    select() { return this; }, order() { return this; },
+    range() { return new Promise(resolve => { resolveCards = resolve; }); },
+  });
+  database.rpc = () => new Promise(resolve => { resolveStats = resolve; });
+  const cards = S.syncPull(), stats = S.pullStats();
+  S.resetLoad();
+  S.state.user = {id:'second-fixture'};
+  resolveCards({data:[{id:1}],error:null});
+  resolveStats({data:[{total:52}],error:null});
+  await Promise.all([cards,stats]);
+  assert.deepEqual(S.state.cards, []);
+  assert.deepEqual(S.state.daily, []);
+  assert.equal(S.state.load.phase,'idle');
+  assert.equal(S.state.syncing,false);
+}));

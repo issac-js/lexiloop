@@ -103,7 +103,19 @@ async function main() {
           assert.equal(await page.evaluate(() => window.__QA.snapshot().settings.extra.light_minutes), 15);
         });
         if (variant.full) await check('ten hard answers finish a light round without inserting extra cards', async () => {
+          // Exercise stale cache deterministically instead of racing the debounced save.
+          await page.evaluate(() => {
+            const stale = window.__QA.snapshot();
+            localStorage.setItem('lexiloop.state.v2', JSON.stringify({
+              ownerId: 'browser-fixture-light-busy', cards:stale.cards, words:stale.words,
+              settings:{...stale.settings.extra, daily_new:5, day_plan:{date:'2000-01-01'}},
+            }));
+          });
           await open('light-busy');
+          const initial = await page.evaluate(() => window.__QA.snapshot().settings);
+          assert.equal(initial.daily_new, 8);
+          assert.equal(initial.extra.learn_step_days, 1);
+          assert.equal(initial.extra.light_minutes, 0);
           await page.locator('#pace-save').click();
           await page.locator('#pace-heading').waitFor();
           await page.locator('#start-study').click();
