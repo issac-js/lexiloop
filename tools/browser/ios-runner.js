@@ -7,6 +7,15 @@ const trigger = document.createElement('button');
 trigger.id = 'qa-run'; trigger.textContent = '运行兼容性复测';
 trigger.style.cssText = 'position:fixed;top:3px;left:3px;z-index:9999;min-height:44px;background:white;color:black;border:1px solid black;';
 document.body.appendChild(trigger);
+// Observe actual Safari events without replacing the native input or save action.
+const nativeEdit = { edits: 0, saveClicks: 0, valueAtSave: null };
+document.addEventListener('input', e => { if (e.target.id === 'st-stepdays') nativeEdit.edits++; }, true);
+document.addEventListener('click', e => {
+  if (e.target.closest?.('#st-save')) {
+    nativeEdit.saveClicks++;
+    nativeEdit.valueAtSave = document.querySelector('#st-stepdays')?.value;
+  }
+}, true);
 trigger.onclick = async () => {
   trigger.remove();
   const results = [];
@@ -24,7 +33,9 @@ trigger.onclick = async () => {
   };
   await check('native Safari settings edit persisted as one day', () => {
     const actual = window.__QA.snapshot().settings.extra.learn_step_days;
-    assert(actual === 1, 'Native edit did not save: ' + actual);
+    assert(actual === 1, 'Native edit did not save: ' + actual + ' ' + JSON.stringify(nativeEdit));
+    assert(nativeEdit.edits && nativeEdit.saveClicks === 1 && nativeEdit.valueAtSave === '1', JSON.stringify(nativeEdit));
+    return nativeEdit;
   });
   await check('six pages fit Safari viewport and touch targets', async () => {
     const measurements = [];

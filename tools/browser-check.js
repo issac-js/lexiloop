@@ -91,6 +91,16 @@ async function main() {
           assert.equal(after.settings.extra.light_minutes, 0);
           assert.equal(after.settings.daily_max_review, before.settings.daily_max_review);
           for (const key of ['cards', 'reviews', 'goals']) assert.deepEqual(after[key], before[key]);
+          await tab('me');
+          await page.locator('#st-stepdays').fill('3');
+          await page.locator('#me-pace #pace-time').selectOption('15');
+          await page.locator('#me-pace #pace-save').click();
+          await page.getByText('轻量 · 15 分钟', { exact:true }).waitFor();
+          assert.equal(await page.locator('#st-stepdays').inputValue(), '3');
+          assert.equal(await page.evaluate(() => window.__QA.snapshot().settings.extra.learn_step_days), 1);
+          await page.locator('#st-save').click();
+          await page.waitForFunction(() => window.__QA.snapshot().settings.extra.learn_step_days === 3);
+          assert.equal(await page.evaluate(() => window.__QA.snapshot().settings.extra.light_minutes), 15);
         });
         if (variant.full) await check('ten hard answers finish a light round without inserting extra cards', async () => {
           await open('light-busy');

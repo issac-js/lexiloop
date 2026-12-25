@@ -977,9 +977,15 @@ function renderMiniHeat() {
   )
 }
 
-export function bindToday(go) {
-  const call = $('#quick-call')
-  if (call) call.onclick = () => go('quick-call')
+function planSettings() {
+  const plan = S.lightPlan()
+  return '<div class="card-head"><h2>每日学习计划</h2><span class="tiny">' +
+    (plan ? '轻量 · ' + plan.minutes + ' 分钟' : '原计划') + '</span></div>' +
+    planSwitch(plan) +
+    '<p class="tiny">轻量计划每轮最多 10 张，完成首轮即可收工。上方的个人上限仍有效，取较小值。</p>'
+}
+
+function bindPlanSwitch(onSaved) {
   const save = $('#pace-save')
   if (save) save.onclick = async () => {
     if (S.state.syncing || S.state.load.phase !== 'ready') return fail('请先完成同步再调整计划')
@@ -999,8 +1005,14 @@ export function bindToday(go) {
     if (owner !== S.state.user?.id) return
     S.saveLocal()
     if (value) S.markGoalIfMet()
-    if (save.isConnected) go('today')
+    if (save.isConnected) onSaved()
   }
+}
+
+export function bindToday(go) {
+  const call = $('#quick-call')
+  if (call) call.onclick = () => go('quick-call')
+  bindPlanSwitch(() => go('today'))
   const b = $('#start-study')
   if (b) b.onclick = () => go('study')
   // 抽测入口：直接切到练习场 —— 那里有高亮的「每周抽测」卡片。
@@ -3670,9 +3682,6 @@ export function renderMe() {
 
     '<div class="card">' +
     '<div class="card-head"><h2>学习节奏</h2></div>' +
-    '<div class="field"><label for="st-pace">每日学习计划</label><select class="input" id="st-pace">' +
-    timeOptions(planMinutes(s.light_minutes), true) + '</select>' +
-    '<p class="tiny">轻量计划含口语时间，优先复习，每轮最多 10 张，完成一轮即可达标。新词、抽测和加练可选。下方原有上限仍有效，取较小值。</p></div>' +
     '<div class="field"><label for="st-new">每日新学词数（个）</label>' +
     '<input class="input" type="number" min="0" max="200" id="st-new" value="' + esc(s.daily_new) + '"></div>' +
     '<div class="field"><label for="st-max">每日正式作答上限（次，含新学、重试和练习计入）</label>' +
@@ -3727,6 +3736,8 @@ export function renderMe() {
     Math.round(RECOMMENDED_SETTINGS.target_retention * 100) + '% / 巩固 ' + RECOMMENDED_SETTINGS.learn_step_minutes +
     ' 分 / 跨日 ' + RECOMMENDED_SETTINGS.learn_step_days + ' 天 · 积压时暂停新词 · 达标含抽测 · 周日休息 · 练习自动写入。跨设备同步，电脑手机一致。</p>' +
     '</div>' +
+
+    (S.isTestSession() ? '' : '<section class="card" id="me-pace">' + planSettings() + '</section>') +
 
     '<div class="card">' +
     '<div class="card-head"><h2>外观</h2></div>' +
@@ -3818,6 +3829,13 @@ export function renderMe() {
 }
 
 export function bindMe(onChanged, go, onSignOut) {
+  // 与数字键盘编辑分开，保存计划时保留尚未提交的其他设置。
+  const pacePanel = $('#me-pace')
+  if (pacePanel) bindPlanSwitch(function refreshPlan() {
+    pacePanel.innerHTML = planSettings()
+    bindPlanSwitch(refreshPlan)
+    ok('已同步每日学习计划')
+  })
   bindReviewControls(onChanged)
 
   // 测试模式开关：切换后立即重绘，顶部提示条会同步出现/消失
@@ -4048,7 +4066,6 @@ export function bindMe(onChanged, go, onSignOut) {
   if (stepDays) stepDays.onfocus = () => stepDays.select()
 
   $('#st-save').onclick = async () => {
-    S.state.settings.light_minutes = planMinutes($('#st-pace').value)
     S.state.settings.daily_new = Math.max(0, Number($('#st-new').value) || 0)
     S.state.settings.daily_max_review = Math.max(0, Number($('#st-max').value) || 0)
     S.state.settings.target_retention = Number($('#st-ret').value) / 100
